@@ -51,8 +51,8 @@ ENV BFF_PORT=4100
 
 COPY --from=prod-deps --chown=nestjs:appgroup /app/node_modules ./node_modules
 COPY --from=build --chown=nestjs:appgroup /app/.prisma-generated ./node_modules/.prisma
-COPY --from=build --chown=nestjs:appgroup /app/node_modules/.pnpm/@prisma+client* /tmp/prisma-src
 COPY --from=build --chown=nestjs:appgroup /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=prod-deps --chown=nestjs:appgroup /app/packages/shared/node_modules ./packages/shared/node_modules
 COPY --from=build --chown=nestjs:appgroup /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build --chown=nestjs:appgroup /app/apps/api/package.json ./apps/api/package.json
 COPY --from=prod-deps --chown=nestjs:appgroup /app/apps/api/node_modules ./apps/api/node_modules
@@ -62,7 +62,7 @@ COPY --from=build --chown=nestjs:appgroup /app/apps/api/dist ./apps/api/dist
 USER root
 RUN DEST_NM=$(find /app/node_modules/.pnpm -maxdepth 3 -path "*@prisma+client*/node_modules" -type d | head -n 1) \
   && if [ -n "$DEST_NM" ]; then mkdir -p "$DEST_NM/.prisma" && cp -r /app/node_modules/.prisma/* "$DEST_NM/.prisma/" && chown -R nestjs:appgroup "$DEST_NM/.prisma"; fi \
-  && rm -rf /tmp/prisma-src /app/node_modules/.pnpm/prisma@* /app/node_modules/.pnpm/@prisma+config* /app/node_modules/.pnpm/effect@* /app/node_modules/.pnpm/deepmerge-ts@*
+  && rm -rf /app/node_modules/.pnpm/prisma@* /app/node_modules/.pnpm/@prisma+config* /app/node_modules/.pnpm/effect@* /app/node_modules/.pnpm/deepmerge-ts@*
 
 USER nestjs
 WORKDIR /app/apps/api
