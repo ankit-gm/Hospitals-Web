@@ -1,0 +1,172 @@
+{
+  "exceptions": [
+    {
+      "ghsa": "GHSA-q4gf-8mx6-v5v3",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js pinned to 15.4.11 by @payloadcms/next@3.94.2 peerDependency (>=15.4.11 <15.5.0 || >=16.4.5 <17.0.0); upgrade Payload + Next together in isolated PR.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-8h8q-6873-q5fj",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 upstream peerConstraint with @payloadcms/next@3.94.2; mitigated via Cloudflare WAF and disabled external RSC untrusted payloads.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-mg66-mrh9-m8jx",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Cache Components DoS advisory; Cache Components feature is not enabled and peer-locked by @payloadcms/next@3.94.2.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-c4j6-fc7j-m34r",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 WebSocket upgrade SSRF; Next.js server does not proxy WebSocket rewrites and is peer-locked by @payloadcms/next@3.94.2.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-492v-c6pp-mqqv",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Middleware bypass; all auth/RBAC/CSRF checks are enforced independently in NestJS BFF guards, not Next middleware.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-267c-6grr-h53f",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 prefetch middleware bypass; all protected routes require BFF session + CSRF verification.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-36qx-fr4f-26g5",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Pages Router i18n middleware bypass; project uses App Router and BFF-enforced auth.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-m99w-x7hq-7vfj",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Server Actions DoS; public pages do not expose unauthenticated heavy Server Actions and peer-locked by @payloadcms/next@3.94.2.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-89xv-2m56-2m9x",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Server Actions SSRF; Host header validated by Nginx/Cloudflare edge and peer-locked by @payloadcms/next@3.94.2.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-p9j2-gv94-2wf4",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 rewrite SSRF; no dynamic hostname rewrites configured and peer-locked by @payloadcms/next@3.94.2.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-p293-qw3h-jr36",
+      "package": "next",
+      "severity": "critical",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Windows-hosted RCE advisory; production and CI deploy strictly on Linux Alpine containers (not Windows).",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-2xp9-vwfh-vxw4",
+      "package": "next",
+      "severity": "critical",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Image Optimization AVIF RCE; remote image domains restricted to self/CMS and edge WAF filters /_next/image; peer-locked by Payload 3.94.2.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-2464-fhr4-w9xw",
+      "package": "next",
+      "severity": "critical",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Image Optimization SVG RCE; SVG assets served statically without remote arbitrary SVG proxy; peer-locked by Payload 3.94.2.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-p3m5-59mp-jv5r",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 Server Actions DoS; peer-locked by @payloadcms/next@3.94.2 pending Next 16.4+ upgrade.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-26hh-7cqf-hhc6",
+      "package": "next",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Next.js 15.4.11 segment-prefetch middleware follow-up; all authorization enforced server-side in NestJS BFF.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-f88m-g3jw-g9cj",
+      "package": "sharp",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "sharp <0.35.0 transitive via Payload CMS / Next; CMS upload UI is restricted to authenticated editors only behind VPN/IP allowlist.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-rgj7-g3m4-5g8c",
+      "package": "sharp",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "sharp <0.35.4 libheif transitive via Payload CMS media pipeline; CMS access restricted to authenticated hospital editors.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-wq5f-xc86-pv6w",
+      "package": "sharp",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "sharp <0.35.5 librsvg transitive via Payload CMS media pipeline; CMS access restricted to authenticated hospital editors.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "zod v3.24.1 advisory fixed only in zod v4.6.6 (breaking major schema rewrite); mitigated by strict NestJS/Fastify payload size caps & max-length string/array limits.",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-ggr8-5vv4-36mx",
+      "package": "deepmerge-ts",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Pulled solely by @prisma/config (Prisma CLI migration tooling, never executed in HTTP request handlers).",
+      "expiresAt": "2027-03-06"
+    },
+    {
+      "ghsa": "GHSA-7589-6fvf-x4pw",
+      "package": "effect",
+      "severity": "high",
+      "owner": "@ankit-gm",
+      "reason": "Pulled solely by @prisma/config (Prisma CLI migration tooling, never executed in HTTP request handlers).",
+      "expiresAt": "2027-03-06"
+    }
+  ]
+}

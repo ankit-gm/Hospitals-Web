@@ -65,7 +65,7 @@ services:
     volumes:
       - website_minio:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/minio/health/live || wget -qO- http://127.0.0.1:9000/minio/health/live || mc ready local || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -75,10 +75,10 @@ services:
     container_name: hospital-website-minio-init
     depends_on:
       minio:
-        condition: service_healthy
+        condition: service_started
     entrypoint: >
       /bin/sh -c "
-      mc alias set local http://minio:9000 ${S3_ACCESS_KEY:-minio_dev_admin} ${S3_SECRET_KEY:-minio_dev_secret_123};
+      until mc alias set local http://minio:9000 ${S3_ACCESS_KEY:-minio_dev_admin} ${S3_SECRET_KEY:-minio_dev_secret_123}; do sleep 2; done;
       mc mb --ignore-existing local/${S3_MEDIA_BUCKET:-hospital-media};
       mc mb --ignore-existing local/${S3_REPORTS_BUCKET:-hospital-reports};
       mc anonymous set download local/${S3_MEDIA_BUCKET:-hospital-media};
@@ -140,6 +140,7 @@ services:
       MEILI_HOST: http://meilisearch:7700
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-meili_dev_master_key_change_me}
       S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       S3_REGION: ${S3_REGION:-ap-south-1}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio_dev_admin}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio_dev_secret_123}

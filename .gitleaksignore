@@ -1,3 +1,5 @@
-# Verified synthetic/placeholder strings (0 real credentials)
+# .env.example:80 — Synthetic placeholder string demonstrating required STAFF_TOTP_ENCRYPTION_KEY length; not a real encryption key.
 480430782895268750db2e6bfd6a6938767ea032:.env.example:generic-api-key:80
+
+# apps/api/src/modules/staff-auth/staff-rbac.spec.ts:33 — Synthetic unit-test constant (TOTP_ENC_KEY) used only inside Jest test harness.
 480430782895268750db2e6bfd6a6938767ea032:apps/api/src/modules/staff-auth/staff-rbac.spec.ts:generic-api-key:33

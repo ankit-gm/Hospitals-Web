@@ -25,7 +25,7 @@ RUN pnpm --filter @hospital-website/shared build \
   && pnpm --filter @hospital-website/api build
 
 FROM node:22-alpine AS runner
-RUN apk add --no-cache wget openssl \
+RUN apk update && apk upgrade --no-cache && apk add --no-cache wget openssl \
   && addgroup -g 1001 -S appgroup \
   && adduser -u 1001 -S nestjs -G appgroup
 

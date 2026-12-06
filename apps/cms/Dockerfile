@@ -30,7 +30,7 @@ RUN pnpm --filter @hospital-website/shared build \
   && pnpm --filter @hospital-website/cms build
 
 FROM node:22-alpine AS runner
-RUN apk add --no-cache wget \
+RUN apk update && apk upgrade --no-cache && apk add --no-cache wget \
   && addgroup -g 1001 -S appgroup \
   && adduser -u 1001 -S payloadcms -G appgroup
 

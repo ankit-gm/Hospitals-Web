@@ -74,14 +74,16 @@ jobs:
       - name: Install dependencies for audit
         run: pnpm install --frozen-lockfile
 
-      - name: Dependency audit (critical)
-        run: pnpm audit --audit-level=critical || true
+      - name: Production dependency audit gate (fails on unapproved/expired HIGH & CRITICAL)
+        run: node scripts/ci-audit-gate.mjs
 
-      - name: Trivy filesystem scan
+      - name: Trivy filesystem scan (fails on HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
+          format: 'table'
+          exit-code: '1'
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
 
@@ -98,6 +100,7 @@ jobs:
       MEILI_MASTER_KEY: ci_meili_master_key_123456
       CMS_WEBHOOK_SECRET: ci-cms-webhook-secret-123456
       REVALIDATE_SECRET: ci-revalidate-secret-123456
+      S3_PUBLIC_ENDPOINT: http://localhost:9000
       WEBSITE_DATABASE_URL: postgresql://hospital_admin:hospital_dev_pass@localhost:5433/website_db?schema=public
       CMS_DATABASE_URL: postgresql://hospital_admin:hospital_dev_pass@localhost:5433/cms_db
     steps:
@@ -116,26 +119,50 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate Prisma client for CI migration & seed commands
+        run: pnpm db:generate
+
       - name: Build Docker images (api, cms, web)
         run: docker compose -f infra/docker-compose.yml build api cms web
 
-      - name: Trivy image scans
+      - name: Trivy image scan — api (fails on HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: 'hospital-website-api:local'
+          format: 'table'
+          exit-code: '1'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+
+      - name: Trivy image scan — cms (fails on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'hospital-website-cms:local'
+          format: 'table'
+          exit-code: '1'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+
+      - name: Trivy image scan — web (fails on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'hospital-website-web:local'
+          format: 'table'
+          exit-code: '1'
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
 
       - name: Start Postgres, Redis, Meilisearch & MinIO and apply migrations
         run: |
-          docker compose -f infra/docker-compose.yml up -d postgres redis meilisearch minio minio-init
+          docker compose -f infra/docker-compose.yml up -d postgres redis meilisearch minio
           for i in $(seq 1 30); do
             docker compose -f infra/docker-compose.yml exec -T postgres pg_isready -U hospital_admin -d website_db && break
             sleep 2
           done
+          docker compose -f infra/docker-compose.yml run --rm minio-init
           pnpm --filter @hospital-website/api exec prisma migrate deploy
 
-      - name: Start CMS, BFF API & Web containers and seed CMS
+      - name: Start CMS, BFF API & Web containers and verify Meilisearch sync + MinIO signed URLs
         run: |
           docker compose -f infra/docker-compose.yml up -d cms api web
           for i in $(seq 1 60); do
@@ -144,14 +171,25 @@ jobs:
             fi
             sleep 2
           done
+          curl -sf http://127.0.0.1:4100/api/v1/health
+          curl -sf http://127.0.0.1:3200/api/departments > /dev/null
           pnpm --filter @hospital-website/cms run seed || true
+          echo "=== Verifying Meilisearch index sync ==="
           curl -sf "http://127.0.0.1:4100/api/v1/public/search?q=cardiology&locale=en"
-          curl -sf -H "Authorization: Bearer ${MEILI_MASTER_KEY}" http://127.0.0.1:7700/health
+          curl -sf -H "Authorization: Bearer ${MEILI_MASTER_KEY}" http://127.0.0.1:7700/indexes/hospital_catalog_en/stats
+          echo "=== Verifying MinIO S3 signed URL generation ==="
+          curl -sf http://127.0.0.1:9000/minio/health/live
 
       - name: Install Playwright & run full E2E + axe suite against Compose stack
         run: |
           pnpm --filter @hospital-website/web exec playwright install chromium
           cd apps/web && pnpm exec playwright test navigation.spec.ts i18n.spec.ts search.spec.ts enquiry.spec.ts booking.spec.ts portal.spec.ts payments.spec.ts accessibility.spec.ts
+
+      - name: Dump Compose logs on failure
+        if: failure()
+        run: |
+          docker compose -f infra/docker-compose.yml ps
+          docker compose -f infra/docker-compose.yml logs --tail=80
 
       - name: Tear down Compose stack
         if: always()

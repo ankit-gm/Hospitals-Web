@@ -2,6 +2,8 @@
 
 Production-grade public hospital website, Payload CMS, Patient Portal, and NestJS BFF/Integration Layer designed to integrate with the existing HMS (`/Users/ankityadav/Desktop/Hospital-Management-System`).
 
+> Source of truth for technical docs is `/docs`; the [GitHub Wiki](https://github.com/ankit-gm/Hospitals-Web/wiki) is an overview.
+
 ## Architecture & Stack
 
 - **`apps/web` (port `3100`)**: Next.js 15 (App Router), TypeScript, Tailwind CSS, shadcn/ui, React Hook Form + Zod, TanStack Query, `en` + `hi` i18n (extensible to `mr` via translation files).

@@ -44,8 +44,11 @@ export class ReportStorageService {
     objectKey: string;
     expiresSeconds: number;
     now?: Date;
+    endpointOverride?: string;
   }): string {
-    const endpoint = this.configService.get<string>('S3_ENDPOINT', 'http://localhost:9000');
+    const endpoint =
+      params.endpointOverride ||
+      this.configService.get<string>('S3_ENDPOINT', 'http://localhost:9000');
     const bucket = this.configService.get<string>('S3_REPORTS_BUCKET', 'hospital-reports');
     const region = this.configService.get<string>('S3_REGION', 'ap-south-1');
     const accessKey = this.configService.get<string>('S3_ACCESS_KEY', 'minio_dev_admin');
@@ -126,10 +129,12 @@ export class ReportStorageService {
           signal: AbortSignal.timeout(2000),
         });
         if (putRes.ok) {
+          const publicEndpoint = this.configService.get<string>('S3_PUBLIC_ENDPOINT', '');
           const getUrl = this.createS3PresignedUrl({
             method: 'GET',
             objectKey,
             expiresSeconds: ttl,
+            ...(publicEndpoint ? { endpointOverride: publicEndpoint } : {}),
           });
           // Schedule prompt cleanup deletion after short expiry
           const deleteUrl = this.createS3PresignedUrl({
