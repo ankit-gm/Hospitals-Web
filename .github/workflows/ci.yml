@@ -161,9 +161,11 @@ jobs:
 
       - name: Enforce Trivy image gates across api, cms, web (fails on unapproved/expired HIGH & CRITICAL)
         run: |
-          node scripts/ci-trivy-gate.mjs /tmp/trivy-api.json image:api
-          node scripts/ci-trivy-gate.mjs /tmp/trivy-cms.json image:cms
-          node scripts/ci-trivy-gate.mjs /tmp/trivy-web.json image:web
+          rc=0
+          node scripts/ci-trivy-gate.mjs /tmp/trivy-api.json image:api || rc=1
+          node scripts/ci-trivy-gate.mjs /tmp/trivy-cms.json image:cms || rc=1
+          node scripts/ci-trivy-gate.mjs /tmp/trivy-web.json image:web || rc=1
+          exit $rc
 
       - name: Start Postgres, Redis, Meilisearch & MinIO and apply migrations
         run: |

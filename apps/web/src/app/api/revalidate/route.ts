@@ -9,7 +9,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
   }
 
-  revalidateTag('cms-public');
+  revalidateTag('cms-public', 'max');
   revalidatePath('/en', 'layout');
   revalidatePath('/hi', 'layout');
 

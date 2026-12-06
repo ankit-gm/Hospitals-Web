@@ -8,7 +8,7 @@
     "dev": "next dev -p 3200",
     "build": "next build",
     "start": "next start -p 3200",
-    "lint": "next lint",
+    "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "test": "echo \"CMS schema validation handled via typecheck\" && exit 0",
     "payload": "payload",
@@ -22,18 +22,18 @@
     "@payloadcms/richtext-lexical": "3.94.2",
     "dotenv": "^16.4.7",
     "graphql": "^16.10.0",
-    "next": "15.4.11",
+    "next": "16.5.0",
     "payload": "3.94.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "sharp": "^0.33.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.7",
     "@types/react-dom": "^19.0.3",
     "eslint": "^9.18.0",
-    "eslint-config-next": "15.4.11",
+    "eslint-config-next": "16.5.0",
     "typescript": "^5.7.3"
   }
 }

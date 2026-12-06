@@ -1,14 +1,21 @@
-# Documented Security Exceptions Register
+# Production Dependency & Container Security Exceptions
 
-CI enforces `pnpm audit --prod --audit-level=high --json` via [ci-audit-gate.mjs](file:///Users/ankityadav/Desktop/hospital-website/scripts/ci-audit-gate.mjs) and [SECURITY_EXCEPTIONS.json](file:///Users/ankityadav/Desktop/hospital-website/docs/SECURITY_EXCEPTIONS.json). Any unapproved or expired `high`/`critical` advisory **fails the CI build (`exit 1`)**.
+CI enforces hard failure gates in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
+- `pnpm audit --prod --audit-level=high --json` via `node scripts/ci-audit-gate.mjs`
+- Trivy filesystem (`fs`) and container image (`api`, `cms`, `web`) scans (`severity: HIGH,CRITICAL`, `ignore-unfixed: true`) via `node scripts/ci-trivy-gate.mjs`
 
-Every Trivy `HIGH`/`CRITICAL` scan across the repository and all 3 container images (`api`, `cms`, `web`) likewise runs with `exit-code: "1"` (no silent `|| true`).
+Every exception below is machine-read from [`docs/SECURITY_EXCEPTIONS.json`](./SECURITY_EXCEPTIONS.json) and **automatically fails CI** if expired or missing. Unlisted `HIGH`/`CRITICAL` findings immediately fail the build.
 
-## Active Production Dependency Exceptions (All Expire `2027-03-06`)
+## Remediated Before CI Release
+The following `HIGH`/`CRITICAL` findings present during initial auditing were fixed directly in [`package.json`](../package.json), app manifests, [`pnpm-workspace.yaml`](../pnpm-workspace.yaml), and [`apps/api/Dockerfile`](../apps/api/Dockerfile):
+- **`next` `15.4.11` → `16.5.0`** (15 advisories resolved, including CRITICAL `CVE-2026-75604` / `GHSA-p293-qw3h-jr36`, `GHSA-2xp9-vwfh-vxw4`, `GHSA-2464-fhr4-w9xw`, and 12 HIGH advisories)
+- **`sharp` `0.33.5` → `0.35.6`** (3 HIGH advisories resolved via dependency bump + `pnpm-workspace.yaml` override)
+- **`effect` `3.21.0` → `3.22.6`** (HIGH `CVE-2026-121707` / `GHSA-7589-6fvf-x4pw` resolved via `pnpm-workspace.yaml` override and removed from `api` runtime image)
+- **`npm`/`corepack` CLI + Prisma CLI (`@prisma/config`, `prisma`, `deepmerge-ts`)** stripped from production container runtime images (`apps/api/Dockerfile`, `apps/cms/Dockerfile`, `apps/web/Dockerfile`)
 
-| Package | Advisory / Scope | Severity | Owner | Reason & Compensating Controls | Expiry |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `next@15.4.11` | `GHSA-p293-qw3h-jr36`, `GHSA-2xp9-vwfh-vxw4`, `GHSA-2464-fhr4-w9xw` + 12 `high` advisories (`<15.5.28`) | Critical / High | `@ankit-gm` | `@payloadcms/next@3.94.2` peerDependencies strictly require Next `>=15.4.11 <15.5.0 \|\| >=16.4.5 <17.0.0`. Production runs Linux Alpine (not Windows), Cloudflare WAF guards perimeter, image remotePatterns are restricted, and all authorization/CSRF runs in NestJS BFF. Planned fix: coordinated Payload CMS + Next.js 16.4+ major upgrade PR. | `2027-03-06` |
-| `sharp@0.33.5` | `GHSA-f88m-g3jw-g9cj`, `GHSA-rgj7-g3m4-5g8c`, `GHSA-wq5f-xc86-pv6w` | High | `@ankit-gm` | Transitive dependency of Payload CMS media handling; Payload CMS `/admin` is restricted to authenticated hospital editors behind VPN/IP allowlisting. | `2027-03-06` |
-| `zod@3.24.1` | `GHSA-mrhx-c7xc-m3w5` (`<4.6.6`) | High | `@ankit-gm` | Patched in Zod v4 breaking major release; mitigated via Express/Nest request size limits and explicit max lengths on all Zod string/array schemas. | `2027-03-06` |
-| `deepmerge-ts`, `effect` | `GHSA-ggr8-5vv4-36mx`, `GHSA-7589-6fvf-x4pw` | High | `@ankit-gm` | Pulled only by `@prisma/config` CLI migration tooling; never imported or executed in runtime HTTP request paths. | `2027-03-06` |
+## Active Time-Bound Exceptions (2 Total)
+
+| Package | Advisory / CVE | Severity | Owner | Reason & Compensating Controls | Expires |
+|---|---|---|---|---|---|
+| `deepmerge-ts` | `GHSA-ggr8-5vv4-36mx` / `CVE-2026-40345` | High | `@ankit-gm` | Transitive dependency of `@prisma/config@6.19.3` (CLI-only, requires Prisma 7 major upgrade). Never executed in API runtime and stripped from `apps/api` production Docker image. | `2027-03-06` |
+| `zod` | `GHSA-mrhx-c7xc-m3w5` | High | `@ankit-gm` | Pinned on `zod@3.25.76` across `@hospital-website/shared`, API, and web forms; patched only in breaking `zod >= 4.6.6`. Strictly typed JSON schemas reject unknown prototype keys (`strictObject` / DTO validation). | `2027-03-06` |

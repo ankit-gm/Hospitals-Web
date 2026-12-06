@@ -62,7 +62,7 @@ COPY --from=build --chown=nestjs:appgroup /app/apps/api/dist ./apps/api/dist
 USER root
 RUN DEST_NM=$(find /app/node_modules/.pnpm -maxdepth 3 -path "*@prisma+client*/node_modules" -type d | head -n 1) \
   && if [ -n "$DEST_NM" ]; then mkdir -p "$DEST_NM/.prisma" && cp -r /app/node_modules/.prisma/* "$DEST_NM/.prisma/" && chown -R nestjs:appgroup "$DEST_NM/.prisma"; fi \
-  && rm -rf /tmp/prisma-src
+  && rm -rf /tmp/prisma-src /app/node_modules/.pnpm/prisma@* /app/node_modules/.pnpm/@prisma+config* /app/node_modules/.pnpm/effect@* /app/node_modules/.pnpm/deepmerge-ts@*
 
 USER nestjs
 WORKDIR /app/apps/api
