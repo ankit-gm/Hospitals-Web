@@ -31,6 +31,7 @@ RUN pnpm --filter @hospital-website/shared build \
 
 FROM node:22-alpine AS runner
 RUN apk update && apk upgrade --no-cache && apk add --no-cache wget \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
   && addgroup -g 1001 -S appgroup \
   && adduser -u 1001 -S payloadcms -G appgroup
 

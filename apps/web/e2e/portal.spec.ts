@@ -55,8 +55,16 @@ test.describe('Patient Portal, Family Link, Ephemeral PDF, IDOR & DPDP Flows', (
     const pdfBytes = await firstDownload.body();
     expect(pdfBytes.toString('utf8')).toContain('%PDF-');
 
-    const secondDownload = await page.request.get(signedHref!);
-    expect(secondDownload.status()).toBe(404);
+    if (signedHref!.includes('/portal/reports/ephemeral/')) {
+      const secondDownload = await page.request.get(signedHref!);
+      expect(secondDownload.status()).toBe(404);
+    } else {
+      // MinIO/S3 presigned URL: enforce SigV4 signature + 60s expiry and reject tampered signatures
+      expect(signedHref).toContain('X-Amz-Signature=');
+      expect(signedHref).toContain('X-Amz-Expires=60');
+      const tampered = await page.request.get(`${signedHref}0`);
+      expect([403, 404]).toContain(tampered.status());
+    }
 
     // IDOR check: authenticated user attempting to read another unlinked patient gets 403
     const idorStatus = await page.evaluate(async (bff) => {

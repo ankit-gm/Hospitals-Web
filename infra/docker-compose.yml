@@ -158,6 +158,11 @@ services:
       OTP_HASH_SECRET: ${OTP_HASH_SECRET:-compose-otp-hmac-secret-min-32-chars}
     ports:
       - "127.0.0.1:4100:4100"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4100/api/v1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   web:
     build:
