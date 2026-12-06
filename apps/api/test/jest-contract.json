@@ -1,0 +1,10 @@
+{
+  "preset": "ts-jest",
+  "testEnvironment": "node",
+  "rootDir": "..",
+  "roots": ["<rootDir>/test"],
+  "testMatch": ["**/*.contract-spec.ts"],
+  "moduleNameMapper": {
+    "^@hospital-website/shared$": "<rootDir>/../../packages/shared/src/index.ts"
+  }
+}

@@ -1,0 +1,23 @@
+export const PINO_REDACT_CONFIG = {
+  paths: [
+    'req.headers.authorization',
+    'req.headers.cookie',
+    'req.headers["x-razorpay-signature"]',
+    'req.body.otp',
+    'req.body.mobile',
+    'req.body.firstName',
+    'req.body.lastName',
+    'req.body.uhid',
+    'req.body.dateOfBirth',
+    'req.body.aadhaar',
+    'req.body.abhaId',
+    'req.body.bookingOtpToken',
+    'req.body.razorpaySignature',
+    'req.body.razorpayPaymentId',
+    'req.body.card',
+    'req.body.vpa',
+    'req.body.bank',
+    'res.headers["set-cookie"]',
+  ],
+  censor: '[REDACTED]',
+};

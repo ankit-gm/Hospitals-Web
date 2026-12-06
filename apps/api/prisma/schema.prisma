@@ -1,0 +1,424 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("WEBSITE_DATABASE_URL")
+}
+
+// ==============================================================================
+// Website-Only Database Schema
+// Strictly NO duplicated clinical data (vitals, diagnoses, Rx, lab results).
+// ==============================================================================
+
+enum PortalRole {
+  PATIENT
+  ADMIN
+  EDITOR
+  FRONT_DESK
+}
+
+enum OtpPurpose {
+  LOGIN
+  BOOKING_VERIFY
+  PRIVACY_REQUEST
+}
+
+enum SlotLockStatus {
+  LOCKED
+  CONSUMED
+  RELEASED
+  EXPIRED
+}
+
+enum BookingIntentStatus {
+  INITIATED
+  PENDING_PAYMENT
+  CONFIRMED
+  SYNC_QUEUED
+  FAILED
+  CANCELLED
+}
+
+enum PaymentTxStatus {
+  CREATED
+  AUTHORIZED
+  VERIFYING
+  CAPTURED
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum HmsSyncStatus {
+  PENDING
+  SYNCED
+  RETRYING
+  DLQ
+}
+
+enum EnquiryType {
+  GENERAL
+  CALLBACK
+  PACKAGE
+  CORPORATE
+  CAREER
+}
+
+enum EnquiryStatus {
+  NEW
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum FeedbackStatus {
+  SUBMITTED
+  REVIEWED
+  ARCHIVED
+}
+
+enum DpdpPurpose {
+  APPOINTMENT_BOOKING
+  PORTAL_ACCESS
+  ENQUIRY
+  FEEDBACK
+  MARKETING
+}
+
+enum PrivacyRequestType {
+  EXPORT
+  DELETION
+}
+
+enum PrivacyRequestStatus {
+  REQUESTED
+  VERIFYING
+  IN_PROGRESS
+  COMPLETED
+  REJECTED
+}
+
+enum NotificationChannel {
+  SMS
+  WHATSAPP
+  EMAIL
+}
+
+enum NotificationDeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+}
+
+model PortalUser {
+  id              String     @id @default(uuid())
+  mobileE164      String     @unique
+  preferredLocale String     @default("en")
+  role            PortalRole @default(PATIENT)
+  isActive        Boolean    @default(true)
+  lastLoginAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  patientLinks    PatientLink[]
+  sessions        PortalSession[]
+  consents        ConsentRecord[]
+  privacyRequests DataPrivacyRequest[]
+  bookingIntents  BookingIntent[]
+  feedbacks       Feedback[]
+
+  @@map("portal_users")
+}
+
+model PatientLink {
+  id           String   @id @default(uuid())
+  portalUserId String
+  hmsPatientId String
+  hmsUhid      String
+  // ABDM readiness: nullable 14-digit ABHA ID (XX-XXXX-XXXX-XXXX) for post-Phase 6 linking
+  abhaId       String?
+  displayName  String
+  relationship String   @default("SELF")
+  isPrimary    Boolean  @default(false)
+  verifiedAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  portalUser PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Cascade)
+
+  @@unique([portalUserId, hmsPatientId])
+  @@index([hmsUhid])
+  @@index([abhaId])
+  @@map("patient_links")
+}
+
+model OtpChallenge {
+  id          String     @id @default(uuid())
+  mobileE164  String
+  otpHash     String
+  purpose     OtpPurpose
+  attempts    Int        @default(0)
+  expiresAt   DateTime
+  lockedUntil DateTime?
+  consumedAt  DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([mobileE164, purpose, createdAt])
+  @@map("otp_challenges")
+}
+
+model PortalSession {
+  id               String    @id @default(uuid())
+  portalUserId     String
+  tokenFamilyId    String
+  refreshTokenHash String
+  ipAddress        String
+  userAgent        String
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  portalUser PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Cascade)
+
+  @@index([portalUserId])
+  @@index([tokenFamilyId])
+  @@map("portal_sessions")
+}
+
+model SlotLock {
+  id          String         @id @default(uuid())
+  lockToken   String         @unique
+  hmsDoctorId String
+  hmsBranchId String
+  slotDate    DateTime       @db.Date
+  startTime   String
+  endTime     String
+  holderKey   String
+  status      SlotLockStatus @default(LOCKED)
+  expiresAt   DateTime
+  createdAt   DateTime       @default(now())
+
+  bookingIntent BookingIntent?
+
+  @@index([hmsDoctorId, slotDate, startTime, status])
+  @@index([expiresAt])
+  @@map("slot_locks")
+}
+
+model BookingIntent {
+  id                   String              @id @default(uuid())
+  idempotencyKey       String              @unique
+  portalUserId         String?
+  slotLockId           String?             @unique
+  hmsPatientId         String
+  hmsDoctorId          String
+  hmsDepartmentId      String
+  hmsBranchId          String
+  appointmentDate      DateTime            @db.Date
+  startTime            String
+  endTime              String
+  payAtBooking         Boolean             @default(false)
+  hmsAppointmentId     String?
+  hmsAppointmentNumber String?
+  status               BookingIntentStatus @default(INITIATED)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  portalUser    PortalUser?         @relation(fields: [portalUserId], references: [id], onDelete: SetNull)
+  slotLock      SlotLock?           @relation(fields: [slotLockId], references: [id], onDelete: SetNull)
+  paymentTx     PaymentTransaction?
+  notifications NotificationLog[]
+
+  @@index([hmsPatientId])
+  @@index([hmsDoctorId, appointmentDate])
+  @@map("booking_intents")
+}
+
+model PaymentTransaction {
+  id                  String          @id @default(uuid())
+  idempotencyKey      String          @unique
+  portalUserId        String?
+  bookingIntentId     String?         @unique
+  hmsPatientId        String
+  hmsInvoiceId        String?
+  hmsInvoiceNumber    String?
+  razorpayOrderId     String          @unique
+  razorpayPaymentId   String?         @unique
+  amountPaise         Int
+  refundedAmountPaise Int             @default(0)
+  currency            String          @default("INR")
+  status              PaymentTxStatus @default(CREATED)
+  webhookState        String          @default("NONE")
+  hmsSyncStatus       HmsSyncStatus   @default(PENDING)
+  hmsPaymentId        String?
+  hmsReceiptNumber    String?
+  hmsRetryCount       Int             @default(0)
+  lastError           String?
+  failureReason       String?
+  openExpiresAt       DateTime?
+  syncedAt            DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  bookingIntent BookingIntent? @relation(fields: [bookingIntentId], references: [id], onDelete: SetNull)
+
+  @@index([hmsInvoiceId])
+  @@index([hmsPatientId])
+  @@index([hmsSyncStatus])
+  @@index([status, openExpiresAt])
+  @@map("payment_transactions")
+}
+
+model PaymentWebhookEvent {
+  id                String    @id @default(uuid())
+  eventId           String    @unique
+  eventType         String
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  status            String    @default("RECEIVED")
+  payload           Json
+  receivedAt        DateTime  @default(now())
+  processedAt       DateTime?
+
+  @@index([eventType, receivedAt])
+  @@map("payment_webhook_events")
+}
+
+model PaymentReconciliationItem {
+  id                  String    @id @default(uuid())
+  paymentTxId         String?
+  hmsInvoiceId        String
+  hmsPatientId        String
+  razorpayPaymentId   String?
+  discrepancyType     String
+  razorpayAmountPaise Int
+  hmsPaidPaise        Int
+  status              String    @default("OPEN")
+  notes               String?
+  detectedAt          DateTime  @default(now())
+  resolvedAt          DateTime?
+
+  @@index([status, detectedAt])
+  @@index([hmsInvoiceId])
+  @@map("payment_reconciliation_items")
+}
+
+model Enquiry {
+  id              String        @id @default(uuid())
+  referenceNo     String        @unique
+  type            EnquiryType
+  name            String
+  mobileE164      String
+  email           String?
+  departmentSlug  String?
+  message         String
+  dpdpConsent     Boolean
+  consentVersion  String
+  status          EnquiryStatus @default(NEW)
+  assignedStaffId String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([status, createdAt])
+  @@map("enquiries")
+}
+
+model Feedback {
+  id             String         @id @default(uuid())
+  portalUserId   String?
+  hmsDoctorId    String?
+  departmentSlug String?
+  rating         Int
+  comment        String?
+  dpdpConsent    Boolean
+  status         FeedbackStatus @default(SUBMITTED)
+  createdAt      DateTime       @default(now())
+
+  portalUser PortalUser? @relation(fields: [portalUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@map("feedbacks")
+}
+
+model ConsentRecord {
+  id            String      @id @default(uuid())
+  portalUserId  String?
+  subjectHash   String
+  purpose       DpdpPurpose
+  policyVersion String
+  granted       Boolean
+  ipAddress     String
+  userAgent     String
+  capturedAt    DateTime    @default(now())
+  withdrawnAt   DateTime?
+
+  portalUser PortalUser? @relation(fields: [portalUserId], references: [id], onDelete: SetNull)
+
+  @@index([subjectHash, purpose])
+  @@map("consent_records")
+}
+
+model DataPrivacyRequest {
+  id           String               @id @default(uuid())
+  portalUserId String
+  requestType  PrivacyRequestType
+  status       PrivacyRequestStatus @default(REQUESTED)
+  notes        String?
+  requestedAt  DateTime             @default(now())
+  completedAt  DateTime?
+
+  portalUser PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Cascade)
+
+  @@index([status, requestedAt])
+  @@map("data_privacy_requests")
+}
+
+model WebsiteAuditLog {
+  id           String   @id @default(uuid())
+  actorId      String
+  actorType    String
+  action       String
+  resourceType String
+  resourceId   String
+  ipAddress    String
+  userAgent    String
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@map("website_audit_logs")
+}
+
+model NotificationLog {
+  id                String                     @id @default(uuid())
+  bookingIntentId   String?
+  channel           NotificationChannel
+  templateKey       String
+  recipientMasked   String
+  status            NotificationDeliveryStatus @default(QUEUED)
+  providerMessageId String?
+  createdAt         DateTime                   @default(now())
+
+  bookingIntent BookingIntent? @relation(fields: [bookingIntentId], references: [id], onDelete: SetNull)
+
+  @@index([bookingIntentId])
+  @@map("notification_logs")
+}
+
+model CmsSyncCache {
+  id         String   @id @default(uuid())
+  entityType String
+  cmsId      String
+  slug       String
+  locale     String
+  payload    Json
+  etag       String
+  syncedAt   DateTime @default(now())
+
+  @@unique([entityType, cmsId, locale])
+  @@index([entityType, slug, locale])
+  @@map("cms_sync_cache")
+}

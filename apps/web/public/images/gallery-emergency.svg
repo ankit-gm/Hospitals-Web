@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" role="img" aria-label="24/7 Emergency and Triage Bay">
+  <rect width="800" height="480" fill="#fef2f2"/>
+  <rect x="60" y="70" width="680" height="340" rx="16" fill="#ffffff" stroke="#dc2626" stroke-width="3"/>
+  <rect x="375" y="120" width="50" height="140" rx="6" fill="#dc2626"/>
+  <rect x="330" y="165" width="140" height="50" rx="6" fill="#dc2626"/>
+  <text x="400" y="340" font-family="system-ui,sans-serif" font-size="22" font-weight="600" fill="#0f172a" text-anchor="middle">24/7 Level-1 Emergency &amp; Trauma Bay</text>
+</svg>
