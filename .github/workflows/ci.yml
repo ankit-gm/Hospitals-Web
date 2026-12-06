@@ -169,9 +169,20 @@ jobs:
 
       - name: Start Postgres, Redis, Meilisearch & MinIO and apply migrations
         run: |
+          set -Eeo pipefail
+          fail_step() {
+            echo "::error::Step failed at command: $BASH_COMMAND"
+            docker compose -f infra/docker-compose.yml ps || true
+            exit 1
+          }
+          trap fail_step ERR
           docker compose -f infra/docker-compose.yml up -d postgres redis meilisearch minio
           for i in $(seq 1 30); do
-            docker compose -f infra/docker-compose.yml exec -T postgres pg_isready -U hospital_admin -d website_db && break
+            if docker compose -f infra/docker-compose.yml exec -T postgres pg_isready -U hospital_admin -d website_db >/dev/null 2>&1 \
+               && docker compose -f infra/docker-compose.yml exec -T postgres psql -U hospital_admin -d cms_db -c 'SELECT 1' >/dev/null 2>&1 \
+               && node -e "const s=require('net').connect(5433,'127.0.0.1',()=>process.exit(0));s.on('error',()=>process.exit(1));"; then
+              break
+            fi
             sleep 2
           done
           docker compose -f infra/docker-compose.yml run --rm minio-init
@@ -179,16 +190,32 @@ jobs:
 
       - name: Start CMS, BFF API & Web containers and verify Meilisearch sync + MinIO signed URLs
         run: |
+          set -Eeo pipefail
+          fail_step() {
+            echo "::error::Verify step failed at command: $BASH_COMMAND"
+            docker compose -f infra/docker-compose.yml ps || true
+            exit 1
+          }
+          trap fail_step ERR
           docker compose -f infra/docker-compose.yml up -d cms api web
+          ready=0
           for i in $(seq 1 60); do
-            if curl -sf http://127.0.0.1:4100/api/v1/health && curl -sf http://127.0.0.1:7700/health && curl -sf http://127.0.0.1:3100/en && curl -sf http://127.0.0.1:3200/api/departments; then
+            if curl -sf http://127.0.0.1:4100/api/v1/health >/dev/null && curl -sf http://127.0.0.1:7700/health >/dev/null && curl -sf http://127.0.0.1:3100/en >/dev/null && curl -sf http://127.0.0.1:3200/api/departments >/dev/null; then
+              ready=1
               break
             fi
             sleep 2
           done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::Services did not become ready within 120s"
+            exit 1
+          fi
           curl -sf http://127.0.0.1:4100/api/v1/health
           curl -sf http://127.0.0.1:3200/api/departments > /dev/null
-          pnpm --filter @hospital-website/cms run seed || true
+          PAYLOAD_SECRET=replace-with-64-char-random-secret-in-docker-env-min-32 \
+          BFF_INTERNAL_URL=http://127.0.0.1:4100/api/v1 \
+          WEB_ORIGIN=http://127.0.0.1:3100 \
+          pnpm --filter @hospital-website/cms run seed
           echo "=== Verifying Meilisearch index sync ==="
           curl -sf "http://127.0.0.1:4100/api/v1/public/search?q=cardiology&locale=en"
           curl -sf -H "Authorization: Bearer ${MEILI_MASTER_KEY}" http://127.0.0.1:7700/indexes/hospital_catalog_en/stats
