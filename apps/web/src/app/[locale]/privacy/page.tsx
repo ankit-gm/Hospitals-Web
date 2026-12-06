@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { DEFAULT_LOCALE, SupportedLocale, getDictionary, isSupportedLocale } from '@hospital-website/shared';
 import { Card } from '@/components/ui/primitives';
 import { fetchFaqs, fetchHospitalSettings } from '@/lib/bff-client';
-import { buildFaqJsonLd, buildLocalizedMetadata } from '@/lib/seo';
+import { buildFaqJsonLd, buildLocalizedMetadata, serializeSafeJsonLd } from '@/lib/seo';
 
 export const revalidate = 300;
 
@@ -42,7 +42,7 @@ export default async function PrivacyPolicyPage({
     <div className="mx-auto max-w-4xl px-4 py-12 space-y-8">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeSafeJsonLd(faqJsonLd) }}
       />
 
       <Card>

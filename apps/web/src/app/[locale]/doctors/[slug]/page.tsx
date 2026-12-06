@@ -10,7 +10,7 @@ import {
 } from '@hospital-website/shared';
 import { Badge, Card } from '@/components/ui/primitives';
 import { fetchDoctorDetail, fetchHospitalSettings } from '@/lib/bff-client';
-import { buildLocalizedMetadata, buildPhysicianJsonLd } from '@/lib/seo';
+import { buildLocalizedMetadata, buildPhysicianJsonLd, serializeSafeJsonLd } from '@/lib/seo';
 
 export const revalidate = 300;
 
@@ -54,7 +54,7 @@ export default async function DoctorDetailPage({
     <div className="mx-auto max-w-4xl px-4 py-12">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeSafeJsonLd(jsonLd) }}
       />
 
       <Card>

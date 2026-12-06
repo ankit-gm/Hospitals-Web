@@ -13,10 +13,21 @@ export interface IndexedSearchDocument {
   href: string;
 }
 
+const ALLOWED_SEARCH_TYPES = new Set([
+  'all',
+  'department',
+  'doctor',
+  'service',
+  'package',
+  'blog',
+  'faq',
+]);
+
 @Injectable()
 export class SearchService {
   private readonly logger = new Logger(SearchService.name);
   private readonly memoryIndex = new Map<SupportedLocale, IndexedSearchDocument[]>();
+  private readonly configuredIndexes = new Set<string>();
 
   constructor(private readonly configService: ConfigService) {}
 
@@ -41,12 +52,22 @@ export class SearchService {
     const indexName = `hospital_catalog_${locale}`;
 
     try {
-      await fetch(`${host}/indexes/${indexName}/documents`, {
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      };
+      if (!this.configuredIndexes.has(indexName)) {
+        await fetch(`${host}/indexes/${indexName}/settings/filterable-attributes`, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify(['type']),
+          signal: AbortSignal.timeout(2500),
+        });
+        this.configuredIndexes.add(indexName);
+      }
+      await fetch(`${host}/indexes/${indexName}/documents?primaryKey=docKey`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-        },
+        headers,
         body: JSON.stringify(
           documents.map((doc) => ({
             ...doc,
@@ -67,6 +88,7 @@ export class SearchService {
   ): Promise<PublicSearchResultDto[]> {
     const trimmed = query.trim();
     if (!trimmed) return [];
+    const safeType = ALLOWED_SEARCH_TYPES.has(type) ? type : 'all';
 
     if (this.getMode() === 'meilisearch') {
       const host = this.configService.get<string>('MEILI_HOST', 'http://localhost:7700');
@@ -82,7 +104,7 @@ export class SearchService {
           body: JSON.stringify({
             q: trimmed,
             limit: 20,
-            ...(type !== 'all' ? { filter: `type = "${type}"` } : {}),
+            ...(safeType !== 'all' ? { filter: `type = "${safeType}"` } : {}),
           }),
           signal: AbortSignal.timeout(2000),
         });
@@ -108,7 +130,7 @@ export class SearchService {
     const tokens = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
 
     return docs
-      .filter((doc) => type === 'all' || doc.type === type)
+      .filter((doc) => safeType === 'all' || doc.type === safeType)
       .map((doc) => {
         const haystack = `${doc.title} ${doc.subtitle} ${doc.keywords}`.toLowerCase();
         let score = 0;

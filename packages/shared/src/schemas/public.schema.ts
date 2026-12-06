@@ -142,6 +142,53 @@ export const VerifyPaymentCheckoutSchema = z.object({
 export const RefundPaymentSchema = z.object({
   amountPaise: z.number().int().positive().max(100_000_000).optional(),
   reason: z.string().trim().min(3).max(500),
+  totpCode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Fresh 6-digit 2FA code required for refunds')
+    .optional(),
+  recoveryCode: z.string().trim().min(8).max(32).optional(),
+});
+
+export const StaffLoginSchema = z.object({
+  email: z.string().trim().email().max(160),
+  password: z.string().min(1).max(200),
+});
+
+export const StaffTotpVerifySchema = z.object({
+  challengeToken: z.string().min(16).max(1024),
+  totpCode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, '6-digit TOTP code required')
+    .optional(),
+  recoveryCode: z.string().trim().min(8).max(32).optional(),
+});
+
+export const StaffEnrollConfirmSchema = z.object({
+  challengeToken: z.string().min(16).max(1024).optional(),
+  totpCode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, '6-digit TOTP code required'),
+});
+
+export const RefundApprovalDecisionSchema = z.object({
+  approve: z.boolean().default(true),
+  rejectedReason: z.string().trim().min(3).max(300).optional(),
+  totpCode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Fresh 6-digit 2FA code required for approval')
+    .optional(),
+  recoveryCode: z.string().trim().min(8).max(32).optional(),
+});
+
+export const StaffCreateAccountSchema = z.object({
+  email: z.string().trim().email().max(160),
+  fullName: z.string().trim().min(2).max(120),
+  role: z.enum(['ADMIN', 'FINANCE', 'FRONT_DESK', 'EDITOR']),
+  password: z.string().min(12).max(200),
 });
 
 export type CreateEnquiryInput = z.infer<typeof CreateEnquirySchema>;
@@ -162,3 +209,8 @@ export type DpdpRequestInput = z.infer<typeof DpdpRequestSchema>;
 export type CreatePaymentOrderInput = z.infer<typeof CreatePaymentOrderSchema>;
 export type VerifyPaymentCheckoutInput = z.infer<typeof VerifyPaymentCheckoutSchema>;
 export type RefundPaymentInput = z.infer<typeof RefundPaymentSchema>;
+export type StaffLoginInput = z.infer<typeof StaffLoginSchema>;
+export type StaffTotpVerifyInput = z.infer<typeof StaffTotpVerifySchema>;
+export type StaffEnrollConfirmSchemaInput = z.infer<typeof StaffEnrollConfirmSchema>;
+export type RefundApprovalDecisionInput = z.infer<typeof RefundApprovalDecisionSchema>;
+export type StaffCreateAccountInput = z.infer<typeof StaffCreateAccountSchema>;

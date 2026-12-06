@@ -39,6 +39,14 @@ import {
   HmsVisitSummary,
 } from './hms-adapter.interface';
 
+function assertSafeHmsId(value: string, label: string): string {
+  const clean = value?.trim();
+  if (!clean || clean.length > 120 || !/^[a-zA-Z0-9._:-]+$/.test(clean) || clean.includes('..')) {
+    throw new BadRequestException(`Invalid ${label} identifier format`);
+  }
+  return encodeURIComponent(clean);
+}
+
 @Injectable()
 export class ExistingHmsAdapter implements HmsAdapter {
   private readonly logger = new Logger(ExistingHmsAdapter.name);
@@ -360,30 +368,34 @@ export class ExistingHmsAdapter implements HmsAdapter {
 
   // Scoped patient records (Strictly NEVER cached in Redis)
   async getPatientVisits(patientId: string): Promise<HmsVisitSummary[]> {
+    const safeId = assertSafeHmsId(patientId, 'patientId');
     return this.request<HmsVisitSummary[]>({
       method: 'GET',
-      path: `/bff/patients/${encodeURIComponent(patientId)}/visits`,
+      path: `/bff/patients/${safeId}/visits`,
     });
   }
 
   async getPatientPrescriptions(patientId: string): Promise<HmsPrescriptionSummary[]> {
+    const safeId = assertSafeHmsId(patientId, 'patientId');
     return this.request<HmsPrescriptionSummary[]>({
       method: 'GET',
-      path: `/bff/patients/${encodeURIComponent(patientId)}/prescriptions`,
+      path: `/bff/patients/${safeId}/prescriptions`,
     });
   }
 
   async getPatientLabResults(patientId: string): Promise<HmsLabOrderSummary[]> {
+    const safeId = assertSafeHmsId(patientId, 'patientId');
     return this.request<HmsLabOrderSummary[]>({
       method: 'GET',
-      path: `/bff/patients/${encodeURIComponent(patientId)}/lab-results`,
+      path: `/bff/patients/${safeId}/lab-results`,
     });
   }
 
   async getPatientRadiologyReports(patientId: string): Promise<HmsRadiologyReportSummary[]> {
+    const safeId = assertSafeHmsId(patientId, 'patientId');
     return this.request<HmsRadiologyReportSummary[]>({
       method: 'GET',
-      path: `/bff/patients/${encodeURIComponent(patientId)}/radiology-reports`,
+      path: `/bff/patients/${safeId}/radiology-reports`,
     });
   }
 
@@ -391,16 +403,19 @@ export class ExistingHmsAdapter implements HmsAdapter {
     patientId: string,
     attachmentId: string,
   ): Promise<HmsRadiologyAttachmentData> {
+    const safePatientId = assertSafeHmsId(patientId, 'patientId');
+    const safeAttachmentId = assertSafeHmsId(attachmentId, 'attachmentId');
     return this.request<HmsRadiologyAttachmentData>({
       method: 'GET',
-      path: `/bff/patients/${encodeURIComponent(patientId)}/radiology-attachments/${encodeURIComponent(attachmentId)}`,
+      path: `/bff/patients/${safePatientId}/radiology-attachments/${safeAttachmentId}`,
     });
   }
 
   async getPatientInvoices(patientId: string): Promise<HmsInvoiceSummary[]> {
+    const safeId = assertSafeHmsId(patientId, 'patientId');
     return this.request<HmsInvoiceSummary[]>({
       method: 'GET',
-      path: `/bff/patients/${encodeURIComponent(patientId)}/invoices`,
+      path: `/bff/patients/${safeId}/invoices`,
     });
   }
 
@@ -409,9 +424,10 @@ export class ExistingHmsAdapter implements HmsAdapter {
     input: HmsRecordPaymentInput,
     idempotencyKey: string,
   ): Promise<HmsRecordedPaymentResult> {
+    const safeInvoiceId = assertSafeHmsId(invoiceId, 'invoiceId');
     return this.request<HmsRecordedPaymentResult>({
       method: 'POST',
-      path: `/billing/invoices/${encodeURIComponent(invoiceId)}/payments`,
+      path: `/billing/invoices/${safeInvoiceId}/payments`,
       body: input,
       idempotencyKey,
     });

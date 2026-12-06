@@ -73,14 +73,36 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     return this.configService.get<string>('RAZORPAY_KEY_SECRET', 'rzp_test_secret_change_in_prod');
   }
 
-  private get razorpayWebhookSecret(): string {
-    return this.configService.get<string>(
+  private get razorpayWebhookSecrets(): string[] {
+    const primary = this.configService.get<string>(
       'RAZORPAY_WEBHOOK_SECRET',
       'rzp_webhook_secret_change_in_prod',
     );
+    const previous = this.configService.get<string>('RAZORPAY_WEBHOOK_SECRET_PREVIOUS', '');
+    return [primary, ...previous.split(',')]
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  private get dualControlThresholdPaise(): number {
+    return Number(
+      this.configService.get<string>('REFUND_DUAL_CONTROL_THRESHOLD_PAISE', '100000'),
+    );
+  }
+
+  assertLiveKeyStartupGuard(): void {
+    const keyId = this.razorpayKeyId;
+    const nodeEnv = this.configService.get<string>('NODE_ENV', process.env.NODE_ENV || 'development');
+    const allowLive = this.configService.get<string>('ALLOW_LIVE_PAYMENTS', 'false') === 'true';
+    if (keyId.startsWith('rzp_live_') && !(allowLive && nodeEnv === 'production')) {
+      throw new Error(
+        'Startup blocked: rzp_live_* keys are forbidden unless ALLOW_LIVE_PAYMENTS=true and NODE_ENV=production',
+      );
+    }
   }
 
   async onModuleInit(): Promise<void> {
+    this.assertLiveKeyStartupGuard();
     if (process.env.SKIP_DB_CONNECT === 'true') {
       return;
     }
@@ -146,9 +168,12 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   private assertTestModeOnly() {
     const keyId = this.razorpayKeyId;
-    const allowLive = this.configService.get<string>('ALLOW_LIVE_RAZORPAY', 'false') === 'true';
-    if (keyId.startsWith('rzp_live_') && !allowLive) {
-      throw new ForbiddenException('Live Razorpay keys are blocked; Phase 5B is test-mode only');
+    const nodeEnv = this.configService.get<string>('NODE_ENV', process.env.NODE_ENV || 'development');
+    const allowLive = this.configService.get<string>('ALLOW_LIVE_PAYMENTS', 'false') === 'true';
+    if (keyId.startsWith('rzp_live_') && !(allowLive && nodeEnv === 'production')) {
+      throw new ForbiddenException(
+        'Live Razorpay keys are blocked unless ALLOW_LIVE_PAYMENTS=true and NODE_ENV=production',
+      );
     }
   }
 
@@ -294,8 +319,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
-    // 3. Block duplicate open unexpired order for the same invoice
+    // 3. Release expired open orders, then block any duplicate open unexpired order
     const now = new Date();
+    await this.releaseExpiredOpenOrders(now, invoice.id);
     const openOrder = await this.prisma.paymentTransaction.findFirst({
       where: {
         hmsInvoiceId: invoice.id,
@@ -460,15 +486,18 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       throw new UnauthorizedException('Missing X-Razorpay-Signature header');
     }
 
-    const expectedSig = crypto
-      .createHmac('sha256', this.razorpayWebhookSecret)
-      .update(params.rawBody)
-      .digest('hex');
+    const sigMatched = this.razorpayWebhookSecrets.some((secret) => {
+      const expectedSig = crypto
+        .createHmac('sha256', secret)
+        .update(params.rawBody)
+        .digest('hex');
+      return (
+        params.signatureHeader!.length === expectedSig.length &&
+        crypto.timingSafeEqual(Buffer.from(params.signatureHeader!), Buffer.from(expectedSig))
+      );
+    });
 
-    if (
-      params.signatureHeader.length !== expectedSig.length ||
-      !crypto.timingSafeEqual(Buffer.from(params.signatureHeader), Buffer.from(expectedSig))
-    ) {
+    if (!sigMatched) {
       await this.prisma.websiteAuditLog.create({
         data: {
           actorId: 'razorpay-webhook',
@@ -818,6 +847,72 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async releaseExpiredOpenOrders(now = new Date(), hmsInvoiceId?: string): Promise<number> {
+    if (typeof this.prisma.paymentTransaction.updateMany !== 'function') {
+      return 0;
+    }
+    const res = await this.prisma.paymentTransaction.updateMany({
+      where: {
+        ...(hmsInvoiceId ? { hmsInvoiceId } : {}),
+        status: {
+          in: [PaymentTxStatus.CREATED, PaymentTxStatus.AUTHORIZED, PaymentTxStatus.VERIFYING],
+        },
+        openExpiresAt: { lte: now },
+      },
+      data: {
+        status: PaymentTxStatus.FAILED,
+        openExpiresAt: null,
+        failureReason: 'Order expired before completion',
+      },
+    });
+    return res.count;
+  }
+
+  private async applyRefundToTransaction(params: {
+    tx: { id: string; amountPaise: number; refundedAmountPaise: number };
+    refundPaise: number;
+    actorId: string;
+    reason: string;
+    approvalRequestId?: string;
+    meta: { ipAddress: string; userAgent: string };
+  }) {
+    const totalRefunded = params.tx.refundedAmountPaise + params.refundPaise;
+    const nextStatus =
+      totalRefunded >= params.tx.amountPaise
+        ? PaymentTxStatus.REFUNDED
+        : PaymentTxStatus.PARTIALLY_REFUNDED;
+
+    const updated = await this.prisma.paymentTransaction.update({
+      where: { id: params.tx.id },
+      data: {
+        refundedAmountPaise: totalRefunded,
+        status: nextStatus,
+        webhookState: nextStatus,
+      },
+    });
+
+    await this.prisma.websiteAuditLog.create({
+      data: {
+        actorId: params.actorId,
+        actorType: 'STAFF',
+        action: 'PAYMENT_REFUND_ISSUED',
+        resourceType: 'PaymentTransaction',
+        resourceId: params.tx.id,
+        ipAddress: params.meta.ipAddress,
+        userAgent: params.meta.userAgent,
+        metadata: {
+          refundPaise: params.refundPaise,
+          nextStatus,
+          reason: params.reason,
+          approvalRequestId: params.approvalRequestId ?? null,
+        },
+      },
+    });
+
+    await this.sendPaymentNotification(updated, 'PAYMENT_REFUND');
+    return updated;
+  }
+
   async requestRefund(params: {
     txId: string;
     dto: RefundPaymentInput;
@@ -839,36 +934,155 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(`Refund amount must be between 1 and ${refundablePaise} paise`);
     }
 
-    const totalRefunded = tx.refundedAmountPaise + refundPaise;
-    const nextStatus =
-      totalRefunded >= tx.amountPaise
-        ? PaymentTxStatus.REFUNDED
-        : PaymentTxStatus.PARTIALLY_REFUNDED;
+    const threshold = this.dualControlThresholdPaise;
+    if (refundPaise >= threshold) {
+      const approval = await this.prisma.refundApprovalRequest.create({
+        data: {
+          paymentTransactionId: tx.id,
+          amountPaise: refundPaise,
+          reason: params.dto.reason,
+          status: 'PENDING_APPROVAL',
+          requestedByStaffId: params.actorId,
+        },
+      });
+      await this.prisma.websiteAuditLog.create({
+        data: {
+          actorId: params.actorId,
+          actorType: 'STAFF',
+          action: 'PAYMENT_REFUND_APPROVAL_REQUESTED',
+          resourceType: 'RefundApprovalRequest',
+          resourceId: approval.id,
+          ipAddress: params.meta.ipAddress,
+          userAgent: params.meta.userAgent,
+          metadata: { paymentTransactionId: tx.id, amountPaise: refundPaise, thresholdPaise: threshold },
+        },
+      });
+      return {
+        approvalRequired: true,
+        approvalRequestId: approval.id,
+        status: approval.status,
+        amountPaise: refundPaise,
+        thresholdPaise: threshold,
+      };
+    }
 
-    const updated = await this.prisma.paymentTransaction.update({
-      where: { id: tx.id },
-      data: {
-        refundedAmountPaise: totalRefunded,
-        status: nextStatus,
-        webhookState: nextStatus,
-      },
+    return this.applyRefundToTransaction({
+      tx,
+      refundPaise,
+      actorId: params.actorId,
+      reason: params.dto.reason,
+      meta: params.meta,
+    });
+  }
+
+  async decideRefundApproval(params: {
+    approvalId: string;
+    approve: boolean;
+    rejectedReason?: string;
+    approverStaffId: string;
+    meta: { ipAddress: string; userAgent: string };
+  }) {
+    const req = await this.prisma.refundApprovalRequest.findUnique({
+      where: { id: params.approvalId },
+    });
+    if (!req) {
+      throw new NotFoundException('Refund approval request not found');
+    }
+    if (req.status !== 'PENDING_APPROVAL') {
+      throw new BadRequestException(`Refund request already processed (${req.status})`);
+    }
+    if (req.requestedByStaffId === params.approverStaffId) {
+      await this.prisma.websiteAuditLog.create({
+        data: {
+          actorId: params.approverStaffId,
+          actorType: 'STAFF',
+          action: 'PAYMENT_REFUND_SELF_APPROVAL_BLOCKED',
+          resourceType: 'RefundApprovalRequest',
+          resourceId: req.id,
+          ipAddress: params.meta.ipAddress,
+          userAgent: params.meta.userAgent,
+        },
+      });
+      throw new ForbiddenException(
+        'Maker-checker policy: a different FINANCE or ADMIN user must approve this refund',
+      );
+    }
+
+    if (!params.approve) {
+      const rejected = await this.prisma.refundApprovalRequest.update({
+        where: { id: req.id },
+        data: {
+          status: 'REJECTED',
+          approvedByStaffId: params.approverStaffId,
+          approvedAt: new Date(),
+          rejectedReason: params.rejectedReason || 'Rejected by approver',
+        },
+      });
+      await this.prisma.websiteAuditLog.create({
+        data: {
+          actorId: params.approverStaffId,
+          actorType: 'STAFF',
+          action: 'PAYMENT_REFUND_REJECTED',
+          resourceType: 'RefundApprovalRequest',
+          resourceId: req.id,
+          ipAddress: params.meta.ipAddress,
+          userAgent: params.meta.userAgent,
+        },
+      });
+      return rejected;
+    }
+
+    const tx = await this.prisma.paymentTransaction.findUnique({
+      where: { id: req.paymentTransactionId },
+    });
+    if (!tx) {
+      throw new NotFoundException('Underlying payment transaction not found');
+    }
+    const updatedTx = await this.applyRefundToTransaction({
+      tx,
+      refundPaise: req.amountPaise,
+      actorId: params.approverStaffId,
+      reason: req.reason,
+      approvalRequestId: req.id,
+      meta: params.meta,
     });
 
+    const executed = await this.prisma.refundApprovalRequest.update({
+      where: { id: req.id },
+      data: {
+        status: 'EXECUTED',
+        approvedByStaffId: params.approverStaffId,
+        approvedAt: new Date(),
+        razorpayRefundId: `rfnd_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
+      },
+    });
     await this.prisma.websiteAuditLog.create({
       data: {
-        actorId: params.actorId,
+        actorId: params.approverStaffId,
         actorType: 'STAFF',
-        action: 'PAYMENT_REFUND_ISSUED',
-        resourceType: 'PaymentTransaction',
-        resourceId: tx.id,
+        action: 'PAYMENT_REFUND_APPROVED',
+        resourceType: 'RefundApprovalRequest',
+        resourceId: req.id,
         ipAddress: params.meta.ipAddress,
         userAgent: params.meta.userAgent,
-        metadata: { refundPaise, nextStatus },
+        metadata: { requestedByStaffId: req.requestedByStaffId, amountPaise: req.amountPaise },
       },
     });
+    return { approval: executed, transaction: updatedTx };
+  }
 
-    await this.sendPaymentNotification(updated, 'PAYMENT_REFUND');
-    return updated;
+  async listRefundApprovals() {
+    if (typeof this.prisma.refundApprovalRequest?.findMany !== 'function') {
+      return [];
+    }
+    return this.prisma.refundApprovalRequest.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      include: {
+        requestedBy: { select: { id: true, email: true, role: true } },
+        approvedBy: { select: { id: true, email: true, role: true } },
+      },
+    });
   }
 
   async runReconciliation(): Promise<{ checked: number; discrepanciesFound: number }> {

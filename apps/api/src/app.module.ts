@@ -15,6 +15,7 @@ import { PortalModule } from './modules/portal/portal.module';
 import { TeleconsultModule } from './modules/teleconsult/teleconsult.module';
 import { DpdpModule } from './modules/dpdp/dpdp.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { StaffAuthModule } from './modules/staff-auth/staff-auth.module';
 import { HealthController } from './health/health.controller';
 import { PINO_REDACT_CONFIG } from './common/logging/pino-redact';
 
@@ -48,6 +49,7 @@ import { PINO_REDACT_CONFIG } from './common/logging/pino-redact';
     TeleconsultModule,
     DpdpModule,
     PaymentsModule,
+    StaffAuthModule,
   ],
   controllers: [HealthController],
   providers: [

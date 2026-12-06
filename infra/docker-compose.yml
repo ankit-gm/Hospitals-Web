@@ -17,7 +17,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${WEBSITE_PG_USER:-hospital_admin} -d ${WEBSITE_PG_DB:-website_db}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   redis:
     image: redis:7-alpine
@@ -32,7 +32,7 @@ services:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_dev_pass}", "ping"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   meilisearch:
     image: getmeili/meilisearch:v1.11
@@ -49,7 +49,7 @@ services:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:7700/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   minio:
     image: minio/minio:latest
@@ -68,7 +68,7 @@ services:
       test: ["CMD", "mc", "ready", "local"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   minio-init:
     image: minio/mc:latest
@@ -85,6 +85,98 @@ services:
       mc ilm rule add --expire-days 1 local/${S3_REPORTS_BUCKET:-hospital-reports} || true;
       exit 0;
       "
+
+  cms:
+    build:
+      context: ..
+      dockerfile: apps/cms/Dockerfile
+    image: hospital-website-cms:local
+    container_name: hospital-website-cms
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${APP_NODE_ENV:-test}
+      PORT: 3200
+      CMS_DATABASE_URL: postgresql://${WEBSITE_PG_USER:-hospital_admin}:${WEBSITE_PG_PASSWORD:-hospital_dev_pass}@postgres:5432/cms_db
+      PAYLOAD_SECRET: ${PAYLOAD_SECRET:-replace-with-64-char-random-secret-in-docker-env-min-32}
+      BFF_INTERNAL_URL: http://api:4100/api/v1
+      WEB_ORIGIN: http://web:3100
+      CMS_WEBHOOK_SECRET: ${CMS_WEBHOOK_SECRET:-replace-with-cms-webhook-secret-32chars}
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:-replace-with-revalidate-secret-32chars}
+    ports:
+      - "127.0.0.1:3200:3200"
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: hospital-website-api:local
+    container_name: hospital-website-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${APP_NODE_ENV:-test}
+      BFF_PORT: 4100
+      WEBSITE_DATABASE_URL: postgresql://${WEBSITE_PG_USER:-hospital_admin}:${WEBSITE_PG_PASSWORD:-hospital_dev_pass}@postgres:5432/${WEBSITE_PG_DB:-website_db}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_dev_pass}@redis:6379
+      CMS_URL: http://cms:3200
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3100}
+      SEARCH_MODE: ${SEARCH_MODE:-meilisearch}
+      MEILI_HOST: http://meilisearch:7700
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-meili_dev_master_key_change_me}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio_dev_admin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minio_dev_secret_123}
+      S3_REPORTS_BUCKET: ${S3_REPORTS_BUCKET:-hospital-reports}
+      HMS_ADAPTER_MODE: ${HMS_ADAPTER_MODE:-mock}
+      HMS_API_BASE_URL: ${HMS_API_BASE_URL:-http://host.docker.internal:4000/api/v1}
+      OTP_SANDBOX_MODE: ${OTP_SANDBOX_MODE:-false}
+      ALLOW_DEV_STAFF_SEED: ${ALLOW_DEV_STAFF_SEED:-false}
+      CMS_WEBHOOK_SECRET: ${CMS_WEBHOOK_SECRET:-replace-with-cms-webhook-secret-32chars}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-compose-portal-access-secret-min-32-chars}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-compose-portal-refresh-secret-min-32-chars}
+      STAFF_JWT_ACCESS_SECRET: ${STAFF_JWT_ACCESS_SECRET:-compose-staff-access-secret-min-32-chars}
+      STAFF_JWT_REFRESH_SECRET: ${STAFF_JWT_REFRESH_SECRET:-compose-staff-refresh-secret-min-32-chars}
+      STAFF_TOTP_ENCRYPTION_KEY: ${STAFF_TOTP_ENCRYPTION_KEY:-compose-staff-totp-aes256-key-min-32chars}
+      OTP_HASH_SECRET: ${OTP_HASH_SECRET:-compose-otp-hmac-secret-min-32-chars}
+    ports:
+      - "127.0.0.1:4100:4100"
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_BFF_URL: ${NEXT_PUBLIC_BFF_URL:-http://localhost:4100/api/v1}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3100}
+    image: hospital-website-web:local
+    container_name: hospital-website-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      cms:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3100
+      NEXT_PUBLIC_BFF_URL: ${NEXT_PUBLIC_BFF_URL:-http://localhost:4100/api/v1}
+      BFF_INTERNAL_URL: http://api:4100/api/v1
+      CMS_URL: http://cms:3200
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:-replace-with-revalidate-secret-32chars}
+    ports:
+      - "127.0.0.1:3100:3100"
 
   prometheus:
     image: prom/prometheus:latest

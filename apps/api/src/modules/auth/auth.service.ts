@@ -33,6 +33,8 @@ export interface AccessJwtPayload {
   sid: string;
   fid: string;
   type: 'access';
+  iss?: string;
+  aud?: string;
   iat: number;
   exp: number;
 }
@@ -43,6 +45,8 @@ export interface RefreshJwtPayload {
   fid: string;
   jti: string;
   type: 'refresh';
+  iss?: string;
+  aud?: string;
   iat: number;
   exp: number;
 }
@@ -118,16 +122,24 @@ export class AuthService {
 
   verifyAccessToken(token: string): AccessJwtPayload {
     const decoded = this.verifyJwt<AccessJwtPayload>(token, this.accessSecret);
-    if (decoded.type !== 'access') {
-      throw new UnauthorizedException('Invalid access token type');
+    if (
+      decoded.type !== 'access' ||
+      decoded.aud !== 'hospital-portal' ||
+      decoded.iss !== 'hospital-bff-portal'
+    ) {
+      throw new UnauthorizedException('Invalid portal access token type or audience');
     }
     return decoded;
   }
 
   verifyRefreshToken(token: string): RefreshJwtPayload {
     const decoded = this.verifyJwt<RefreshJwtPayload>(token, this.refreshSecret);
-    if (decoded.type !== 'refresh') {
-      throw new UnauthorizedException('Invalid refresh token type');
+    if (
+      decoded.type !== 'refresh' ||
+      decoded.aud !== 'hospital-portal' ||
+      decoded.iss !== 'hospital-bff-portal'
+    ) {
+      throw new UnauthorizedException('Invalid portal refresh token type or audience');
     }
     return decoded;
   }
@@ -350,6 +362,8 @@ export class AuthService {
         sid: params.sessionId,
         fid: params.tokenFamilyId,
         type: 'access',
+        iss: 'hospital-bff-portal',
+        aud: 'hospital-portal',
         iat: nowSec,
         exp: nowSec + ACCESS_TTL_SECONDS,
       } satisfies AccessJwtPayload,
@@ -363,6 +377,8 @@ export class AuthService {
         fid: params.tokenFamilyId,
         jti: crypto.randomUUID(),
         type: 'refresh',
+        iss: 'hospital-bff-portal',
+        aud: 'hospital-portal',
         iat: nowSec,
         exp: nowSec + REFRESH_TTL_SECONDS,
       } satisfies RefreshJwtPayload,

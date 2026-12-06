@@ -9,12 +9,23 @@ build/
 out/
 .turbo/
 coverage/
+*.tsbuildinfo
 
 # Environment files
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
+
+# Secrets, Keys, Uploads & Local DB Dumps
+*.pem
+*.key
+uploads/
+backups/
+*.dump
+*.sql.gz
+*.backup
+*.sqlite
+*.db
 
 # Logs & OS
 *.log

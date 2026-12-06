@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -16,11 +17,16 @@ describe('PaymentsService (Razorpay Orders, Webhooks, Write-Back DLQ, Reconcilia
   const KEY_SECRET = 'test_rzp_key_secret';
   const WEBHOOK_SECRET = 'test_rzp_webhook_secret';
 
-  const createHarness = (invoiceOverrides: Record<string, any> = {}, hmsFailWriteback = false) => {
+  const createHarness = (
+    invoiceOverrides: Record<string, any> = {},
+    hmsFailWriteback = false,
+    configOverrides: Record<string, string> = {},
+  ) => {
     const txs: any[] = [];
     const webhookEvents = new Map<string, any>();
     const discrepancies: any[] = [];
     const auditLogs: any[] = [];
+    const refundApprovals: any[] = [];
 
     const invoice: any = {
       id: 'inv-1',
@@ -84,6 +90,35 @@ describe('PaymentsService (Razorpay Orders, Webhooks, Write-Back DLQ, Reconcilia
           if (rec) Object.assign(rec, data);
           return rec;
         }),
+        updateMany: jest.fn(async ({ where, data }: any) => {
+          let count = 0;
+          for (const rec of txs) {
+            const matchInv = !where.hmsInvoiceId || rec.hmsInvoiceId === where.hmsInvoiceId;
+            const matchStatus = !where.status?.in || where.status.in.includes(rec.status);
+            const matchExp =
+              !where.openExpiresAt?.lte ||
+              (rec.openExpiresAt && new Date(rec.openExpiresAt) <= where.openExpiresAt.lte);
+            if (matchInv && matchStatus && matchExp) {
+              Object.assign(rec, data);
+              count += 1;
+            }
+          }
+          return { count };
+        }),
+      },
+      refundApprovalRequest: {
+        create: jest.fn(async ({ data }: any) => {
+          const row = { id: `appr-${refundApprovals.length + 1}`, createdAt: new Date(), ...data };
+          refundApprovals.push(row);
+          return row;
+        }),
+        findUnique: jest.fn(async ({ where }: any) => refundApprovals.find((r) => r.id === where.id) ?? null),
+        update: jest.fn(async ({ where, data }: any) => {
+          const row = refundApprovals.find((r) => r.id === where.id);
+          if (row) Object.assign(row, data);
+          return row;
+        }),
+        findMany: jest.fn(async () => refundApprovals),
       },
       paymentWebhookEvent: {
         findUnique: jest.fn(async ({ where }: any) => webhookEvents.get(where.eventId) ?? null),
@@ -126,6 +161,7 @@ describe('PaymentsService (Razorpay Orders, Webhooks, Write-Back DLQ, Reconcilia
 
     const config = {
       get: jest.fn((key: string, fallback?: string) => {
+        if (key in configOverrides) return configOverrides[key];
         if (key === 'RAZORPAY_KEY_ID') return 'rzp_test_sandbox';
         if (key === 'RAZORPAY_KEY_SECRET') return KEY_SECRET;
         if (key === 'RAZORPAY_WEBHOOK_SECRET') return WEBHOOK_SECRET;
@@ -475,5 +511,139 @@ describe('PaymentsService (Razorpay Orders, Webhooks, Write-Back DLQ, Reconcilia
     await service.executeHmsWriteback(txs[0].id);
     expect(txs[0].hmsSyncStatus).toBe(HmsSyncStatus.SYNCED);
     expect(invoice.payments.some((p: any) => p.transactionRef === 'pay_dlq_1')).toBe(true);
+  });
+
+  it('blocks rzp_live_* keys on startup unless ALLOW_LIVE_PAYMENTS=true and NODE_ENV=production', () => {
+    const devWithLive = createHarness({}, false, {
+      RAZORPAY_KEY_ID: 'rzp_live_blocked',
+      ALLOW_LIVE_PAYMENTS: 'true',
+      NODE_ENV: 'development',
+    });
+    expect(() => devWithLive.service.assertLiveKeyStartupGuard()).toThrow('rzp_live_*');
+
+    const prodNoFlag = createHarness({}, false, {
+      RAZORPAY_KEY_ID: 'rzp_live_blocked',
+      ALLOW_LIVE_PAYMENTS: 'false',
+      NODE_ENV: 'production',
+    });
+    expect(() => prodNoFlag.service.assertLiveKeyStartupGuard()).toThrow('rzp_live_*');
+
+    const prodAllowed = createHarness({}, false, {
+      RAZORPAY_KEY_ID: 'rzp_live_allowed',
+      ALLOW_LIVE_PAYMENTS: 'true',
+      NODE_ENV: 'production',
+    });
+    expect(() => prodAllowed.service.assertLiveKeyStartupGuard()).not.toThrow();
+  });
+
+  it('supports dual webhook secret rotation and late capture after order expiry / closed browser', async () => {
+    const prevSecret = 'old_rotated_webhook_secret';
+    const { service, txs, invoice } = createHarness({}, false, {
+      RAZORPAY_WEBHOOK_SECRET_PREVIOUS: prevSecret,
+    });
+
+    const first = await service.createOrder({
+      portalUserId: 'pu-1',
+      patientId: 'pat-1',
+      dto: { invoiceId: 'inv-1', paymentType: 'FULL' },
+      idempotencyKey: 'idem-exp-1',
+      meta: { ipAddress: '127.0.0.1', userAgent: 'jest' },
+    });
+
+    // Simulate open order expiring cleanly before user finishes in browser
+    txs[0].openExpiresAt = new Date(Date.now() - 60_000);
+
+    // Creating a second order succeeds because expired open order is released
+    const second = await service.createOrder({
+      portalUserId: 'pu-1',
+      patientId: 'pat-1',
+      dto: { invoiceId: 'inv-1', paymentType: 'FULL' },
+      idempotencyKey: 'idem-exp-2',
+      meta: { ipAddress: '127.0.0.1', userAgent: 'jest' },
+    });
+    expect(txs[0].status).toBe(PaymentTxStatus.FAILED);
+    expect(second.razorpayOrderId).not.toBe(first.razorpayOrderId);
+
+    // Closed browser: payment.captured arrives later signed with the PREVIOUS rotated webhook secret
+    const latePayload = {
+      event: 'payment.captured',
+      payload: { payment: { entity: { id: 'pay_late_closed_1', order_id: first.razorpayOrderId } } },
+    };
+    const raw = Buffer.from(JSON.stringify(latePayload), 'utf8');
+    const prevSig = crypto.createHmac('sha256', prevSecret).update(raw).digest('hex');
+
+    await service.handleWebhook({
+      rawBody: raw,
+      signatureHeader: prevSig,
+      eventIdHeader: 'evt_late_rotated_1',
+      payload: latePayload,
+      meta: { ipAddress: '1.2.3.4', userAgent: 'rzp' },
+    });
+
+    // Late webhook still captures transaction and syncs payment to HMS!
+    expect(txs[0].status).toBe(PaymentTxStatus.CAPTURED);
+    expect(txs[0].hmsSyncStatus).toBe(HmsSyncStatus.SYNCED);
+    expect(invoice.payments.some((p: any) => p.transactionRef === 'pay_late_closed_1')).toBe(true);
+  });
+
+  it('requires maker-checker dual approval above configured refund threshold and blocks self-approval', async () => {
+    const { service, txs } = createHarness(
+      { totalAmountInr: 2000, balanceAmountInr: 2000 },
+      false,
+      { REFUND_DUAL_CONTROL_THRESHOLD_PAISE: '100000' },
+    );
+
+    const order = await service.createOrder({
+      portalUserId: 'pu-1',
+      patientId: 'pat-1',
+      dto: { invoiceId: 'inv-1', paymentType: 'FULL' },
+      idempotencyKey: 'idem-mc-1',
+      meta: { ipAddress: '127.0.0.1', userAgent: 'jest' },
+    });
+
+    const capPayload = {
+      event: 'payment.captured',
+      payload: { payment: { entity: { id: 'pay_mc_1', order_id: order.razorpayOrderId } } },
+    };
+    const cap = signWebhook(capPayload);
+    await service.handleWebhook({
+      rawBody: cap.raw,
+      signatureHeader: cap.sig,
+      eventIdHeader: 'evt_mc_1',
+      payload: capPayload,
+      meta: { ipAddress: '1.2.3.4', userAgent: 'rzp' },
+    });
+
+    // INR 1,500 (150,000 paise >= 100,000) triggers PENDING_APPROVAL
+    const pending: any = await service.requestRefund({
+      txId: txs[0].id,
+      dto: { amountPaise: 150000, reason: 'Duplicate charge over threshold' },
+      actorId: 'finance-maker-1',
+      meta: { ipAddress: '127.0.0.1', userAgent: 'jest' },
+    });
+    expect(pending.approvalRequired).toBe(true);
+    expect(pending.status).toBe('PENDING_APPROVAL');
+    expect(txs[0].status).toBe(PaymentTxStatus.CAPTURED);
+
+    // Same maker CANNOT approve own refund request
+    await expect(
+      service.decideRefundApproval({
+        approvalId: pending.approvalRequestId,
+        approve: true,
+        approverStaffId: 'finance-maker-1',
+        meta: { ipAddress: '127.0.0.1', userAgent: 'jest' },
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // Second Finance/Admin approver executes refund cleanly
+    const decided: any = await service.decideRefundApproval({
+      approvalId: pending.approvalRequestId,
+      approve: true,
+      approverStaffId: 'finance-checker-2',
+      meta: { ipAddress: '127.0.0.1', userAgent: 'jest' },
+    });
+    expect(decided.approval.status).toBe('EXECUTED');
+    expect(txs[0].status).toBe(PaymentTxStatus.PARTIALLY_REFUNDED);
+    expect(txs[0].refundedAmountPaise).toBe(150000);
   });
 });

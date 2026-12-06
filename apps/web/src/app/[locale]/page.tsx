@@ -15,7 +15,7 @@ import {
   fetchHospitalSettings,
   fetchPackages,
 } from '@/lib/bff-client';
-import { buildHospitalJsonLd, buildLocalizedMetadata } from '@/lib/seo';
+import { buildHospitalJsonLd, buildLocalizedMetadata, serializeSafeJsonLd } from '@/lib/seo';
 
 export const revalidate = 300;
 
@@ -58,7 +58,7 @@ export default async function HomePage({
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeSafeJsonLd(jsonLd) }}
       />
 
       <section className="bg-gradient-to-br from-sky-900 via-sky-800 to-slate-900 px-4 py-16 text-white">

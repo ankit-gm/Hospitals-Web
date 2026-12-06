@@ -19,6 +19,20 @@ enum PortalRole {
   FRONT_DESK
 }
 
+enum StaffRole {
+  ADMIN
+  FINANCE
+  FRONT_DESK
+  EDITOR
+}
+
+enum RefundApprovalStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  EXECUTED
+}
+
 enum OtpPurpose {
   LOGIN
   BOOKING_VERIFY
@@ -262,13 +276,98 @@ model PaymentTransaction {
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
 
-  bookingIntent BookingIntent? @relation(fields: [bookingIntentId], references: [id], onDelete: SetNull)
+  bookingIntent   BookingIntent?         @relation(fields: [bookingIntentId], references: [id], onDelete: SetNull)
+  refundApprovals RefundApprovalRequest[]
 
   @@index([hmsInvoiceId])
   @@index([hmsPatientId])
   @@index([hmsSyncStatus])
   @@index([status, openExpiresAt])
   @@map("payment_transactions")
+}
+
+model StaffUser {
+  id                  String    @id @default(uuid())
+  email               String    @unique
+  fullName            String
+  role                StaffRole
+  passwordHash        String
+  isActive            Boolean   @default(true)
+  isSeeded            Boolean   @default(false)
+  totpEnabled         Boolean   @default(false)
+  totpSecretEnc       String?
+  lastTotpStep        Int?
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  failedTotpAttempts  Int       @default(0)
+  totpLockedUntil     DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  sessions              StaffSession[]
+  recoveryCodes         StaffRecoveryCode[]
+  requestedRefunds      RefundApprovalRequest[] @relation("RefundRequestedBy")
+  approvedRefunds       RefundApprovalRequest[] @relation("RefundApprovedBy")
+
+  @@index([role, isActive])
+  @@map("staff_users")
+}
+
+model StaffRecoveryCode {
+  id          String    @id @default(uuid())
+  staffUserId String
+  codeHash    String
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  staffUser StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+
+  @@index([staffUserId, usedAt])
+  @@map("staff_recovery_codes")
+}
+
+model StaffSession {
+  id                  String    @id @default(uuid())
+  staffUserId         String
+  tokenFamily         String
+  currentRefreshHash  String
+  previousRefreshHash String?
+  ipAddress           String
+  userAgent           String
+  last2faVerifiedAt   DateTime  @default(now())
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  revokedReason       String?
+  createdAt           DateTime  @default(now())
+
+  staffUser StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+
+  @@index([staffUserId, revokedAt])
+  @@index([tokenFamily])
+  @@map("staff_sessions")
+}
+
+model RefundApprovalRequest {
+  id                   String               @id @default(uuid())
+  paymentTransactionId String
+  amountPaise          Int
+  reason               String
+  status               RefundApprovalStatus @default(PENDING_APPROVAL)
+  requestedByStaffId   String
+  approvedByStaffId    String?
+  approvedAt           DateTime?
+  rejectedReason       String?
+  razorpayRefundId     String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  paymentTransaction PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Cascade)
+  requestedBy        StaffUser          @relation("RefundRequestedBy", fields: [requestedByStaffId], references: [id], onDelete: Restrict)
+  approvedBy         StaffUser?         @relation("RefundApprovedBy", fields: [approvedByStaffId], references: [id], onDelete: Restrict)
+
+  @@index([paymentTransactionId, status])
+  @@index([status, createdAt])
+  @@map("refund_approval_requests")
 }
 
 model PaymentWebhookEvent {

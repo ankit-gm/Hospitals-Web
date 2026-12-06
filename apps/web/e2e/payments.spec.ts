@@ -5,6 +5,25 @@ const BFF_URL = process.env.NEXT_PUBLIC_BFF_URL || 'http://localhost:4100/api/v1
 const RZP_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'rzp_test_secret_change_in_prod';
 const RZP_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || 'rzp_webhook_secret_change_in_prod';
 
+function generateDevSeedTotp(email: string): string {
+  const key = crypto
+    .createHash('sha256')
+    .update(`dev-only-totp-seed:${email.toLowerCase()}`)
+    .digest()
+    .subarray(0, 20);
+  const step = Math.floor(Date.now() / 1000 / 30);
+  const counterBuf = Buffer.alloc(8);
+  counterBuf.writeBigUInt64BE(BigInt(step));
+  const hmac = crypto.createHmac('sha1', key).update(counterBuf).digest();
+  const offset = (hmac[hmac.length - 1] ?? 0) & 0x0f;
+  const binCode =
+    (((hmac[offset] ?? 0) & 0x7f) << 24) |
+    (((hmac[offset + 1] ?? 0) & 0xff) << 16) |
+    (((hmac[offset + 2] ?? 0) & 0xff) << 8) |
+    ((hmac[offset + 3] ?? 0) & 0xff);
+  return String(binCode % 1_000_000).padStart(6, '0');
+}
+
 function signWebhookBody(payload: Record<string, unknown>) {
   const raw = JSON.stringify(payload);
   const sig = crypto.createHmac('sha256', RZP_WEBHOOK_SECRET).update(raw).digest('hex');
@@ -178,10 +197,17 @@ test.describe('Phase 5B: Razorpay Test Mode Checkout, Signed Webhooks, Partial P
     expect(pdfRes.status()).toBe(200);
     expect((await pdfRes.body()).subarray(0, 5).toString('utf8')).toBe('%PDF-');
 
-    // 7. Staff reconciliation admin page works cleanly
+    // 7. Staff reconciliation admin page uses real Staff Login + TOTP 2FA (no X-Staff-Key)
     await page.goto('/en/admin/payments');
-    await page.locator('#staff-admin-key').fill('dev-staff-admin-key-change-in-prod');
-    await page.getByTestId('load-reconciliations-btn').click();
+    await page.getByTestId('staff-email-input').fill('finance@hospital.local');
+    await page.getByTestId('staff-password-input').fill('Finance@Hospital2026!');
+    await page.getByTestId('staff-login-btn').click();
+
+    await expect(page.getByTestId('staff-totp-input')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('staff-totp-input').fill(generateDevSeedTotp('finance@hospital.local'));
+    await page.getByTestId('staff-verify-2fa-btn').click();
+
+    await expect(page.getByTestId('staff-role-badge')).toContainText('FINANCE', { timeout: 10_000 });
     await expect(page.getByTestId('reconciliation-items-card')).toBeVisible({ timeout: 10_000 });
     await page.getByTestId('run-reconcile-btn').click();
     await expect(page.getByTestId('dlq-items-card')).toBeVisible();
