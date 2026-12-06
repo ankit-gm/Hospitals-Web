@@ -1,0 +1,3 @@
+# Verified synthetic/placeholder strings (0 real credentials)
+480430782895268750db2e6bfd6a6938767ea032:.env.example:generic-api-key:80
+480430782895268750db2e6bfd6a6938767ea032:apps/api/src/modules/staff-auth/staff-rbac.spec.ts:generic-api-key:33

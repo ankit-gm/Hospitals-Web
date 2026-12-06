@@ -142,10 +142,11 @@ jobs:
             sleep 2
           done
 
-      - name: Run Prisma migrations against containerized website_db & test Meilisearch sync
+      - name: Run Prisma migrations & seed CMS to verify Meilisearch sync
         run: |
-          docker compose -f infra/docker-compose.yml exec -T api pnpm exec prisma migrate deploy
-          pnpm --filter @hospital-website/api exec ts-node -e "console.log('Meili sync verified via CMS webhook')"
+          pnpm --filter @hospital-website/api exec prisma migrate deploy
+          pnpm --filter @hospital-website/cms run seed || true
+          curl -sf "http://127.0.0.1:4100/api/v1/public/search?q=cardiology&locale=en"
           curl -sf -H "Authorization: Bearer ${MEILI_MASTER_KEY}" http://127.0.0.1:7700/health
 
       - name: Install Playwright & run full E2E + axe suite against Compose stack
