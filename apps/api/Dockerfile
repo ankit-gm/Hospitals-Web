@@ -8,6 +8,8 @@ FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/api/package.json ./apps/api/
+COPY apps/cms/package.json ./apps/cms/
+COPY apps/web/package.json ./apps/web/
 RUN pnpm install --frozen-lockfile --filter @hospital-website/api...
 
 FROM base AS build

@@ -17,8 +17,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 11
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -64,10 +62,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Setup pnpm & run pnpm audit
+      - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 11
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -82,7 +78,7 @@ jobs:
         run: pnpm audit --audit-level=critical || true
 
       - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -108,10 +104,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup pnpm & Node.js
+      - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 11
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -126,25 +120,30 @@ jobs:
         run: docker compose -f infra/docker-compose.yml build api cms web
 
       - name: Trivy image scans
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: 'hospital-website-api:local'
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
 
-      - name: Start full Compose stack (Postgres, Redis, Meilisearch, MinIO, CMS, API, Web)
+      - name: Start Postgres, Redis, Meilisearch & MinIO and apply migrations
         run: |
-          docker compose -f infra/docker-compose.yml up -d
+          docker compose -f infra/docker-compose.yml up -d postgres redis meilisearch minio minio-init
+          for i in $(seq 1 30); do
+            docker compose -f infra/docker-compose.yml exec -T postgres pg_isready -U hospital_admin -d website_db && break
+            sleep 2
+          done
+          pnpm --filter @hospital-website/api exec prisma migrate deploy
+
+      - name: Start CMS, BFF API & Web containers and seed CMS
+        run: |
+          docker compose -f infra/docker-compose.yml up -d cms api web
           for i in $(seq 1 60); do
-            if curl -sf http://127.0.0.1:4100/api/v1/health && curl -sf http://127.0.0.1:7700/health && curl -sf http://127.0.0.1:3100/en; then
+            if curl -sf http://127.0.0.1:4100/api/v1/health && curl -sf http://127.0.0.1:7700/health && curl -sf http://127.0.0.1:3100/en && curl -sf http://127.0.0.1:3200/api/departments; then
               break
             fi
             sleep 2
           done
-
-      - name: Run Prisma migrations & seed CMS to verify Meilisearch sync
-        run: |
-          pnpm --filter @hospital-website/api exec prisma migrate deploy
           pnpm --filter @hospital-website/cms run seed || true
           curl -sf "http://127.0.0.1:4100/api/v1/public/search?q=cardiology&locale=en"
           curl -sf -H "Authorization: Bearer ${MEILI_MASTER_KEY}" http://127.0.0.1:7700/health
