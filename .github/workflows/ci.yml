@@ -187,6 +187,7 @@ jobs:
           done
           docker compose -f infra/docker-compose.yml run --rm minio-init
           pnpm --filter @hospital-website/api exec prisma migrate deploy
+          SKIP_CMS_WEBHOOKS=true NODE_ENV=test PAYLOAD_SECRET=replace-with-64-char-random-secret-in-docker-env-min-32 pnpm --filter @hospital-website/cms run seed
 
       - name: Start CMS, BFF API & Web containers and verify Meilisearch sync + MinIO signed URLs
         run: |
@@ -218,16 +219,37 @@ jobs:
           fi
           curl -sf http://127.0.0.1:4100/api/v1/health
           curl -sf http://127.0.0.1:3200/api/departments > /dev/null
-          PAYLOAD_SECRET=replace-with-64-char-random-secret-in-docker-env-min-32 \
-          BFF_INTERNAL_URL=http://127.0.0.1:4100/api/v1 \
-          WEB_ORIGIN=http://127.0.0.1:3100 \
-          pnpm --filter @hospital-website/cms run seed
-          echo "=== Verifying Meilisearch index sync ==="
+          echo "=== Verifying Meilisearch index sync via signed CMS webhook ==="
+          node --input-type=module - <<'EOF'
+          import crypto from 'node:crypto';
+          const secret = process.env.CMS_WEBHOOK_SECRET || 'ci-cms-webhook-secret-123456';
+          const payload = JSON.stringify({ event: 'upsert', entityType: 'departments', id: 'ci-sync', slug: 'cardiology', timestamp: new Date().toISOString() });
+          const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+          const res = await fetch('http://127.0.0.1:4100/api/v1/public/cms-webhook', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-cms-signature': sig },
+            body: payload,
+          });
+          if (!res.ok) throw new Error(`cms-webhook failed: ${res.status} ${await res.text()}`);
+          console.log('Signed CMS webhook synced:', await res.json());
+          EOF
+          sleep 2
           curl -sf "http://127.0.0.1:4100/api/v1/public/search?q=cardiology&locale=en"
           curl -sf -H "Authorization: Bearer ${MEILI_MASTER_KEY}" http://127.0.0.1:7700/indexes/hospital_catalog_en/stats
+          node --input-type=module - <<'EOF'
+          const r = await fetch('http://127.0.0.1:7700/indexes/hospital_catalog_en/stats', {
+            headers: { Authorization: `Bearer ${process.env.MEILI_MASTER_KEY}` },
+          });
+          if (!r.ok) throw new Error(`Meilisearch stats failed: ${r.status}`);
+          const stats = await r.json();
+          if (!stats.numberOfDocuments || stats.numberOfDocuments < 1) {
+            throw new Error(`Expected indexed docs > 0 in hospital_catalog_en, got ${JSON.stringify(stats)}`);
+          }
+          console.log('Meilisearch hospital_catalog_en stats verified:', stats);
+          EOF
           echo "=== Verifying MinIO S3 signed URL generation & download ==="
           curl -sf http://127.0.0.1:9000/minio/health/live
-          node - <<'EOF'
+          node --input-type=module - <<'EOF'
           const base = 'http://127.0.0.1:4100/api/v1';
           const reqOtp = await fetch(`${base}/auth/otp/request`, {
             method: 'POST',

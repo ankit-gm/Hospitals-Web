@@ -113,3 +113,4 @@ if (!polRes.ok) {
   throw new Error(`Failed setting policy on ${mediaBucket}: HTTP ${polRes.status}`);
 }
 console.log(`Public read policy applied to ${mediaBucket}; ${reportsBucket} remains private.`);
+
