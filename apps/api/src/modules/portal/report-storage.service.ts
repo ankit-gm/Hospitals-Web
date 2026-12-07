@@ -65,11 +65,9 @@ export class ReportStorageService {
       ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
       ['X-Amz-Credential', `${accessKey}/${credentialScope}`],
       ['X-Amz-Date', amzDate],
+      ['X-Amz-Expires', String(params.expiresSeconds)],
       ['X-Amz-SignedHeaders', 'host'],
     ];
-    if (params.method === 'GET') {
-      rawPairs.push(['X-Amz-Expires', String(params.expiresSeconds)]);
-    }
     const queryPairs = rawPairs.sort((a, b) => a[0].localeCompare(b[0]));
 
     const canonicalQuery = queryPairs
@@ -149,8 +147,13 @@ export class ReportStorageService {
 
           return { signedUrl: getUrl, expiresInSeconds: ttl, storageBackend: 's3' };
         }
-      } catch {
-        this.logger.debug('S3/MinIO unavailable locally; using ephemeral single-use BFF PDF store');
+        this.logger.warn(
+          `S3/MinIO PUT returned HTTP ${putRes.status} (${putRes.statusText}); falling back to BFF store`,
+        );
+      } catch (err) {
+        this.logger.debug(
+          `S3/MinIO unavailable locally (${(err as Error)?.message || 'error'}); using ephemeral single-use BFF PDF store`,
+        );
       }
     }
 

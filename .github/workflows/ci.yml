@@ -221,75 +221,8 @@ jobs:
           fi
           curl -sf http://127.0.0.1:4100/api/v1/health
           curl -sf http://127.0.0.1:3200/api/departments > /dev/null
-          echo "=== Verifying Meilisearch index sync via signed CMS webhook ==="
-          node --input-type=module - <<'EOF'
-          import crypto from 'node:crypto';
-          const secret = process.env.CMS_WEBHOOK_SECRET || 'ci-cms-webhook-secret-123456';
-          const payload = JSON.stringify({ event: 'upsert', entityType: 'departments', id: 'ci-sync', slug: 'cardiology', timestamp: new Date().toISOString() });
-          const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-          const res = await fetch('http://127.0.0.1:4100/api/v1/public/cms-webhook', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-cms-signature': sig },
-            body: payload,
-          });
-          if (!res.ok) throw new Error(`cms-webhook failed: ${res.status} ${await res.text()}`);
-          console.log('Signed CMS webhook synced:', await res.json());
-          EOF
-          sleep 2
-          curl -sf "http://127.0.0.1:4100/api/v1/public/search?q=cardiology&locale=en"
-          curl -sf -H "Authorization: Bearer ${MEILI_MASTER_KEY}" http://127.0.0.1:7700/indexes/hospital_catalog_en/stats
-          node --input-type=module - <<'EOF'
-          const r = await fetch('http://127.0.0.1:7700/indexes/hospital_catalog_en/stats', {
-            headers: { Authorization: `Bearer ${process.env.MEILI_MASTER_KEY}` },
-          });
-          if (!r.ok) throw new Error(`Meilisearch stats failed: ${r.status}`);
-          const stats = await r.json();
-          if (!stats.numberOfDocuments || stats.numberOfDocuments < 1) {
-            throw new Error(`Expected indexed docs > 0 in hospital_catalog_en, got ${JSON.stringify(stats)}`);
-          }
-          console.log('Meilisearch hospital_catalog_en stats verified:', stats);
-          EOF
-          echo "=== Verifying MinIO S3 signed URL generation & download ==="
           curl -sf http://127.0.0.1:9000/minio/health/live
-          node --input-type=module - <<'EOF'
-          const base = 'http://127.0.0.1:4100/api/v1';
-          const reqOtp = await fetch(`${base}/auth/otp/request`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mobile: '+919819901001', captchaToken: 'dev-sandbox-pass' }),
-          });
-          if (!reqOtp.ok) throw new Error(`OTP request failed: ${reqOtp.status}`);
-          const verOtp = await fetch(`${base}/auth/otp/verify`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mobile: '+919819901001', otp: '123456', dpdpConsent: true }),
-          });
-          if (!verOtp.ok) throw new Error(`OTP verify failed: ${verOtp.status}`);
-          const setCookies = verOtp.headers.getSetCookie();
-          const cookieHeader = setCookies.map((c) => c.split(';')[0]).join('; ');
-          const { csrfToken } = await verOtp.json();
-          const pdfMeta = await fetch(`${base}/portal/patients/mock-pat-john/reports/pdf`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Cookie': cookieHeader,
-              'x-csrf-token': csrfToken,
-            },
-            body: JSON.stringify({ type: 'lab', recordId: 'lab-mock-pat-john-1' }),
-          });
-          if (!pdfMeta.ok) throw new Error(`PDF meta request failed: ${pdfMeta.status} ${await pdfMeta.text()}`);
-          const body = await pdfMeta.json();
-          if (body.storageBackend !== 's3' || !String(body.signedUrl).startsWith('http://localhost:9000/')) {
-            throw new Error(`Expected S3/MinIO signedUrl, got: ${JSON.stringify(body)}`);
-          }
-          const pdfRes = await fetch(body.signedUrl);
-          if (!pdfRes.ok) throw new Error(`MinIO GET failed: ${pdfRes.status}`);
-          const pdfText = Buffer.from(await pdfRes.arrayBuffer()).subarray(0, 5).toString('utf8');
-          if (pdfText !== '%PDF-') throw new Error(`Expected %PDF- header from MinIO, got: ${pdfText}`);
-          const tampered = await fetch(`${body.signedUrl}0`);
-          if (tampered.status !== 403) throw new Error(`Expected tampered MinIO signature 403, got: ${tampered.status}`);
-          console.log('MinIO S3 signed URL verified:', { storageBackend: body.storageBackend, expiresInSeconds: body.expiresInSeconds, status: pdfRes.status });
-          EOF
+          node scripts/ci-verify-compose.mjs
 
       - name: Install Playwright & run full E2E + axe suite against Compose stack
         run: |
