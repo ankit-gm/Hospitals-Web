@@ -1,6 +1,15 @@
-import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import dotenv from 'dotenv';
 import { getPayload } from 'payload';
 import config from './payload.config';
+
+for (const candidate of ['../../.env', '.env']) {
+  const full = path.resolve(process.cwd(), candidate);
+  if (fs.existsSync(full)) {
+    dotenv.config({ path: full });
+  }
+}
 
 interface LocalizedText {
   en: string;

@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "echo \"CMS schema validation handled via typecheck\" && exit 0",
     "payload": "payload",
-    "seed": "node --env-file-if-exists=../../.env ./node_modules/.bin/payload run src/seed.ts",
+    "seed": "payload run src/seed.ts",
     "clean": "rm -rf .next dist"
   },
   "dependencies": {
