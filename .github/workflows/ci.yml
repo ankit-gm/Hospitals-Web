@@ -194,7 +194,9 @@ jobs:
           set -Eeo pipefail
           fail_step() {
             echo "::error::Verify step failed at command: $BASH_COMMAND"
-            for svc in cms api web postgres redis meilisearch minio; do
+            ps_out=$(docker compose -f infra/docker-compose.yml ps -a 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-900)
+            echo "::error::[compose-ps] $ps_out"
+            for svc in api web cms postgres redis meilisearch minio; do
               tail_msg=$(docker compose -f infra/docker-compose.yml logs --tail=15 "$svc" 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-900)
               if [ -n "$tail_msg" ]; then
                 echo "::error::[$svc] $tail_msg"
